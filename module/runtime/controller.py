@@ -44,6 +44,14 @@ def chapter_summary(chapters):
     return ' · '.join(parts)
 
 
+def _parse_limit(value, default):
+    """Parse original numeric text controls safely, falling back to default."""
+    try:
+        return int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
 def next_daily(current, start_time):
     """The next local start_time (HH:MM) strictly after `current`."""
     local = current.astimezone()
@@ -88,6 +96,8 @@ def legacy_next_run(task, current, settings, state, elapsed_ms):
             return current + interval, f'船坞已满，{settings["interval_minutes"]} 分钟后再试'
         if end == 'ship_ready_stop':
             return current + interval, f'舰船满级或泡澡转远征，{settings["interval_minutes"]} 分钟后再试'
+        if end == 'battle_limit':
+            return current + interval, f'已达通用战斗次数限制，{settings["interval_minutes"]} 分钟后再试'
         if end == 'repair_limit':
             return current + interval, f'快修用量已达上限，{settings["interval_minutes"]} 分钟后再试'
         return current + interval, f'间隔 {settings["interval_minutes"]} 分钟'
@@ -484,12 +494,17 @@ class TaskController:
                 sortie_end = 'ship_ready_stop'
             elif self.vm.config.get(plan['pants_switch']) and '脚本设置不战斗,转远征' in reason_text:
                 sortie_end = 'pants_full'
-            elif battles >= settings['runs']:
-                sortie_end = 'completed'
             elif '战斗次数或者快修次数超出了限制' in reason_text:
-                sortie_end = 'repair_limit'
+                battle_limit = _parse_limit(self.vm.config.get('战斗次数限制', '10000'), 10000)
+                repair_limit = _parse_limit(self.vm.config.get('快修用量限制', '99999'), 99999)
+                if repairs > repair_limit:
+                    sortie_end = 'repair_limit'
+                elif battles > battle_limit:
+                    sortie_end = 'battle_limit'
+                else:
+                    sortie_end = 'repair_limit'
             else:
-                raise RuntimeError('原函数已返回，但尚未达到出征次数，保留现场供核对')
+                raise RuntimeError(f'原函数已返回，但未命中已知结束条件（战斗 {battles} 次），保留现场供核对')
             state['出征结束'] = sortie_end
             extra = f'；战斗 {battles} 次，快修 {repairs} 次，换船 {swaps} 次'
             if reason_text:

@@ -74,6 +74,9 @@ class SortieConfigAndVMTest(unittest.TestCase):
                 self.assertTrue(schema()['tasks'][task]['executable'])
                 args = alas_schema()['args'][task]
                 self.assertNotIn('display', args['Scheduler']['Enable'])
+                self.assertEqual(args['Scheduler']['Runs']['display'], 'hide')
+                end_key = {'sortie_a': '终点位置', 'sortie_b': '终点位置B', 'sortie': '终点位置C'}[task]
+                self.assertEqual(schema()['args'][task]['Map'][end_key]['name'], '进图战斗次数回港')
                 for key in heavy_keys:
                     self.assertEqual(args['Sortie'][key]['display'], 'disabled')
 
@@ -86,7 +89,7 @@ class SortieConfigAndVMTest(unittest.TestCase):
                 }
                 machine = SortieReplay(
                     task=task, runs=4, legacy=legacy_override,
-                    general={'保持加速': True, '拆船方式': 2, '快修用量限制': '50'},
+                    general={'保持加速': True, '拆船方式': 2, '快修用量限制': '50', '战斗次数限制': '88'},
                 ).machine
                 self.assertEqual(machine.globals[identifier('现在方案')], expected_code.encode())
                 self.assertTrue(machine.config[expected_switch])
@@ -98,7 +101,7 @@ class SortieConfigAndVMTest(unittest.TestCase):
                                  '前远征', '网络日志', '允许网络日志', '保持加速', '定时重启', '顶号开关', '休息模式',
                                  '战役开关', '演习开关', '决战开关', *heavy_keys):
                     self.assertFalse(machine.config[disabled])
-                self.assertEqual(machine.config['战斗次数限制'], '3')
+                self.assertEqual(machine.config['战斗次数限制'], '88')
                 self.assertEqual(machine.config['快修用量限制'], '50')
                 self.assertEqual(machine.config['拆船方式'], 1)  # task setting overrides general
 
@@ -163,7 +166,7 @@ class SortieReplayTest(unittest.TestCase):
     def test_plans_exit_cleanly_at_home_when_battle_limit_reached(self):
         for task, expected_plan in (('sortie_a', 'legacy-A'), ('sortie_b', 'legacy-B'), ('sortie', 'legacy-C')):
             with self.subTest(task=task):
-                replay = SortieReplay(task=task, runs=1)
+                replay = SortieReplay(task=task, runs=1, general={'战斗次数限制': '0'})
                 replay.machine.globals[identifier(SORTIE_PLANS[task]['battles'])] = 1
                 replay.run(self.home)
                 self.assertEqual(replay.inputs, [])
@@ -181,6 +184,29 @@ class SortieReplayTest(unittest.TestCase):
                     self.assertEqual(controller.state()['plan'], expected_plan)
                     due = datetime.fromisoformat(controller.due[task])
                     self.assertGreater(due, datetime.now(timezone.utc))
+
+    def test_battle_limit_and_repair_limit_are_distinguished(self):
+        now_utc = datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc)
+        for general, counts, expected_end, expected_keyword in (
+            ({'战斗次数限制': '2', '快修用量限制': '99'}, (3, 0), 'battle_limit', '通用战斗次数限制'),
+            ({'战斗次数限制': '10000', '快修用量限制': '1'}, (1, 2), 'repair_limit', '快修用量已达上限'),
+        ):
+            with self.subTest(expected_end=expected_end):
+                with TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    controller = TaskController(Runtime(root))
+                    machine = SortieReplay(task='sortie_b', runs=1, general=general).machine
+                    machine.globals[identifier('战斗次数B')] = counts[0]
+                    machine.globals[identifier('快修次数B')] = counts[1]
+                    machine.globals[identifier('挂远征原因')] = '，因为战斗次数或者快修次数超出了限制'.encode()
+                    controller.vm = machine
+                    settings = read_tasks(root)['sortie_b']
+                    controller.result.update(task='sortie_b', page='港区', settings=settings)
+                    controller.complete()
+                    self.assertEqual(controller.result['status'], 'completed')
+                    due, reason = legacy_next_run('sortie_b', now_utc, settings, {'出征结束': expected_end}, 0)
+                    self.assertEqual(due, now_utc + timedelta(minutes=settings['interval_minutes']))
+                    self.assertIn(expected_keyword, reason)
 
     def test_dock_full_exits_wrapper_without_infinite_loop_and_retries_on_interval(self):
         replay = SortieReplay(task='sortie', runs=5)
@@ -303,7 +329,7 @@ class SortieReplayTest(unittest.TestCase):
             controller = TaskController(Runtime(Path(folder)))
             controller.vm = machine
             controller.result.update(task='sortie', page='港区', settings=read_tasks(Path(folder))['sortie'])
-            with self.assertRaisesRegex(RuntimeError, '尚未达到出征次数'):
+            with self.assertRaisesRegex(RuntimeError, '未命中已知结束条件'):
                 controller.complete()
 
     def test_controller_merges_general_and_schedules_sortie_plans_by_priority(self):
@@ -372,6 +398,39 @@ class SortieReplayTest(unittest.TestCase):
             self.assertEqual(controller.result['status'], 'completed')
             due = datetime.fromisoformat(controller.due['sortie_b'])
             self.assertEqual(due.astimezone().strftime('%H:%M'), '00:20')
+
+    def test_pants_plan_continues_after_first_battle_when_not_full(self):
+        with patch('module.vision.color.to_screen', TaskController.screen_point):
+            sortie_unfull = frame_for('出征-出征')
+            paint_points(sortie_unfull, '323|409|E6E6E6,345|415|E6E6E6,233|436|E6E6E6,344|517|E6E6E6,157|501|E6E6E6,308|600|E6E6E6')
+            paint_points(sortie_unfull, '509|754|22130A,522|743|A36939,507|768|925D33')
+            pants_unfull_frame = png(sortie_unfull)
+
+            sortie_full = frame_for('出征-出征')
+            paint_points(sortie_full, '323|409|E6E6E6,345|415|E6E6E6,233|436|E6E6E6,344|517|E6E6E6,157|501|E6E6E6,308|600|E6E6E6')
+            paint_points(sortie_full, '509|754|22130A,522|743|A36939,507|768|925D33')
+            paint_points(sortie_full,
+                         '518|777|F7F4F2,515|777|FAF8F7,512|782|FBFAF8,509|780|F7F4F2,'
+                         '510|781|FFFEFE,518|778|F3EEEA,514|781|FBFAF8')
+            pants_full_frame = png(sortie_full)
+
+        # Even if legacy/saved config still carries runs=1, sortie_b must NOT stop after 1 battle.
+        replay = SortieReplay(task='sortie_b', runs=1, legacy={'胖次方案B': True})
+        replay.machine.globals[identifier('战斗次数B')] = 1
+        plans_at_clicks = []
+
+        def on_input(*_args):
+            plans_at_clicks.append(replay.machine.globals[identifier('现在方案')])
+            if len(plans_at_clicks) == 1:
+                return pants_full_frame
+            return self.home
+
+        replay.run(pants_unfull_frame, on_input)
+        self.assertGreaterEqual(len(replay.inputs), 2)
+        self.assertEqual(plans_at_clicks[0], b'B')
+        self.assertIn('胖次没捞完,触发方案B,此提示只出现一次', replay.logs)
+        self.assertEqual(replay.machine.globals[identifier('现在方案')], '挂远征'.encode())
+        self.assertEqual(replay.machine.globals[identifier('挂远征原因')], ',脚本设置不战斗,转远征'.encode())
 
 
 if __name__ == '__main__':

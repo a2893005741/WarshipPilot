@@ -90,8 +90,6 @@ class LegacyVM:
                             '大破出征C': False, '大破进击C': False,
                             '战役开关': False, '演习开关': False, '决战开关': False})
         if task in SORTIE_PLANS:
-            # Original code stops when count > limit (not >=). Keep that branch
-            # and translate the desktop target count to its existing threshold.
             plan = SORTIE_PLANS[task]
             self.config['后远征'] = True
             if pants_mode:
@@ -99,7 +97,6 @@ class LegacyVM:
                 self.config['前远征'] = True
             else:
                 self.config[plan['switch']] = True
-            self.config['战斗次数限制'] = str(int(settings.get('runs', 1)) - 1)
         if task == 'campaign':
             # 打战役 runs only with its switch on. Its SL kills and restarts the
             # game (KillApp/RunApp), which the desktop build does not do.

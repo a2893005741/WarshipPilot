@@ -1,3 +1,5 @@
+general.Runtime.战斗次数限制:
+  help: 对应原脚本“总战斗 N 次或者用快修 M 次后远征”；三套出征方案累计战斗次数超过该值后回港转远征（默认 10000）。
 expedition.Scheduler.IntervalMinutes:
   name: 兜底间隔（分钟）
   help: 远征按游戏内倒计时调度：每轮读取各章节进行中远征的剩余时间，在最早结束的远征完成后再运行。只有没有进行中的远征或倒计时无法识别时，才按此间隔。
@@ -46,13 +48,16 @@ decisive.Decisive.教官用技能:
   help: 教官技能可用时点 5 次释放；教官是哈巴库克时原脚本不会用技能。
 sortie_a.Map.胖次方案A:
   help: 开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。
+sortie_a.Map.终点位置:
+  name: 进图战斗次数回港
+  help: 对应原脚本“进图战斗 N 次回港”；控制单次出征进图后打几战再回港（自定义关卡使用），不影响通用设置中的总战斗次数限制。
 sortie_a.Scheduler.StartTime:
   help: 首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。
 sortie_a.Scheduler.IntervalMinutes:
   name: 重试间隔（分钟）
-  help: 本轮完成、船坞已满或其他提前结束时，按此间隔再试。
+  help: 船坞已满、达到通用战斗/快修限制或其他提前结束时，按此间隔再试。
 sortie_a.Scheduler.Runs:
-  help: 本轮出征执行的战斗次数，超过该次数后回港并完成本轮。
+  display: hide
 sortie_a.Sortie.是否迂回:
   help: 若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。
 sortie_a.Sortie.资源点SL:
@@ -65,13 +70,16 @@ sortie_a.Enemy.索敌失败处理:
   help: “选阵型时重启”在桌面版会停止并保留现场；“停止等人工干预”会直接停止调度器。
 sortie_b.Map.胖次方案B:
   help: 开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。
+sortie_b.Map.终点位置B:
+  name: 进图战斗次数回港
+  help: 对应原脚本“进图战斗 N 次回港”；控制单次出征进图后打几战再回港（自定义关卡使用），不影响通用设置中的总战斗次数限制。
 sortie_b.Scheduler.StartTime:
   help: 首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。
 sortie_b.Scheduler.IntervalMinutes:
   name: 重试间隔（分钟）
-  help: 本轮完成、船坞已满或其他提前结束时，按此间隔再试。
+  help: 船坞已满、达到通用战斗/快修限制或其他提前结束时，按此间隔再试。
 sortie_b.Scheduler.Runs:
-  help: 本轮出征执行的战斗次数，超过该次数后回港并完成本轮。
+  display: hide
 sortie_b.Sortie.是否迂回B:
   help: 若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。
 sortie_b.Sortie.资源点SLB:
@@ -84,13 +92,16 @@ sortie_b.Enemy.索敌失败处理B:
   help: “选阵型时重启”在桌面版会停止并保留现场；“停止等人工干预”会直接停止调度器。
 sortie.Map.胖次方案C:
   help: 开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。
+sortie.Map.终点位置C:
+  name: 进图战斗次数回港
+  help: 对应原脚本“进图战斗 N 次回港”；控制单次出征进图后打几战再回港（自定义关卡使用），不影响通用设置中的总战斗次数限制。
 sortie.Scheduler.StartTime:
   help: 首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。
 sortie.Scheduler.IntervalMinutes:
   name: 重试间隔（分钟）
-  help: 本轮完成、船坞已满或其他提前结束时，按此间隔再试。
+  help: 船坞已满、达到通用战斗/快修限制或其他提前结束时，按此间隔再试。
 sortie.Scheduler.Runs:
-  help: 本轮出征执行的战斗次数，超过该次数后回港并完成本轮。
+  display: hide
 sortie.Sortie.是否迂回C:
   help: 若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。
 sortie.Sortie.资源点SLC:

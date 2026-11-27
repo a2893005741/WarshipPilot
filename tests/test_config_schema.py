@@ -109,11 +109,13 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(c.section('Tasks')['expedition']['Scheduler']['NextRun'],'2031-01-01T00:00:00+00:00')
 
     def test_vm_consumes_saved_original_options_and_keeps_fixed_safety(self):
-        vm=LegacyVM(ROOT,self.root,'sortie',{'runs':3,'legacy':{'出征舰队C':0,'快修输入框C':'2','大破出征C':True,'大破进击C':True}},lambda *a:None,lambda *a:None)
+        vm=LegacyVM(ROOT,self.root,'sortie',{'runs':1,'legacy':{'出征舰队C':0,'快修输入框C':'2','大破出征C':True,'大破进击C':True}},lambda *a:None,lambda *a:None)
         self.assertEqual(vm.config['出征舰队C'],0)
         self.assertEqual(vm.config['快修输入框C'],'2')
-        self.assertEqual(vm.config['战斗次数限制'],'2')
+        self.assertEqual(vm.config['战斗次数限制'],'10000')
         self.assertFalse(vm.config['大破出征C'])
         self.assertFalse(vm.config['大破进击C'])
+        vm_limited=LegacyVM(ROOT,self.root,'sortie',{'runs':1,'general_legacy':{'战斗次数限制':'50'},'legacy':{}},lambda *a:None,lambda *a:None)
+        self.assertEqual(vm_limited.config['战斗次数限制'],'50')
 
 if __name__=='__main__':unittest.main()
