@@ -1,4 +1,4 @@
-"""Persist task settings; expose the effective fixed legacy C plan."""
+"""Persist task settings; expose executable legacy tasks."""
 from typing import Any
 from typing import Literal
 
@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from module.config.config import Config
 
 TASKS = ('expedition', 'campaign', 'exercise', 'reward', 'sortie', 'sortie_a', 'sortie_b', 'decisive', 'general', 'control')
-EXECUTABLE = ['expedition', 'campaign', 'exercise', 'reward', 'sortie', 'decisive']
+EXECUTABLE = ['expedition', 'campaign', 'exercise', 'reward', 'sortie_a', 'sortie_b', 'sortie', 'decisive']
 # Decisive-only originals that earlier releases showed on the 功能控制台 page.
 DECISIVE_FROM_CONTROL = ('换票资源', '351', 'U96', 'U1206', '鹦鹉螺', 'U1405', '鲃鱼', '开局SL潜艇')
 
@@ -64,8 +64,6 @@ def read_tasks(root):
                     legacy[key] = earlier[key]
             raw = raw | {'legacy': legacy}
         tasks[task] = TaskDraft.model_validate(defaults | raw).model_dump()
-    # v0.3 stored inert drafts. The executable release uses the user's selected C.
-    tasks['sortie'].update(fleet=2,stage='6-1',route='α',night_battle='never',repair='quick')
     return tasks
 
 

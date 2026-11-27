@@ -61,7 +61,7 @@ tasks:
   general:
     name: 通用设置
     executable: false
-    help: 原脚本的修理、舰船处理与记录设置，保留配置供后续任务接入。
+    help: 原脚本的修理、泡澡、拆船强化、捞船与截图设置，已接入出征（方案 A/B/C）与决战任务。
   control:
     name: 功能控制台
     executable: false
@@ -84,16 +84,16 @@ tasks:
     help: 使用原脚本打演习：按所选舰队、阵型和避潜艇设置打完两页可挑战对手，回港后等待 0、12、18 点刷新。沿用原快修及夜战流程。
   sortie_a:
     name: 方案 A
-    executable: false
-    help: 保存原脚本方案 A 参数；本版尚未接入执行。
+    executable: true
+    help: 使用原脚本方案 A 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。
   sortie_b:
     name: 方案 B
-    executable: false
-    help: 保存原脚本方案 B 参数；本版尚未接入执行。
+    executable: true
+    help: 使用原脚本方案 B 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。
   sortie:
     name: 方案 C
     executable: true
-    help: 使用原脚本方案 C 执行出征，修改的方案参数在下次任务启动时使用。
+    help: 使用原脚本方案 C 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。
   decisive:
     name: 决战
     executable: true

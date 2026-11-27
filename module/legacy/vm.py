@@ -26,8 +26,16 @@ def text(value):
 
 
 # Desktop task -> original global function used as the entry point.
-ENTRIES = {'sortie': '出征战斗', 'campaign': '打战役', 'exercise': '打演习', 'reward': '收任务',
-           'decisive': '决战'}
+ENTRIES = {'sortie_a': '出征战斗', 'sortie_b': '出征战斗', 'sortie': '出征战斗',
+           'campaign': '打战役', 'exercise': '打演习', 'reward': '收任务', 'decisive': '决战'}
+SORTIE_PLANS = {
+    'sortie_a': {'code': '', 'switch': '前方案A', 'battles': '战斗次数', 'repairs': '快修次数',
+                 'swaps': '换船次数', 'plan_id': 'legacy-A'},
+    'sortie_b': {'code': 'B', 'switch': '前方案B', 'battles': '战斗次数B', 'repairs': '快修次数B',
+                 'swaps': '换船次数B', 'plan_id': 'legacy-B'},
+    'sortie': {'code': 'C', 'switch': '前方案C', 'battles': '战斗次数C', 'repairs': '快修次数C',
+               'swaps': '换船次数C', 'plan_id': 'legacy-C'},
+}
 PHYSICAL = (720, 1280)  # portrait size of the 1280x720 game frame (old GetScreen)
 CANVAS = (540, 960)     # the script's default canvas
 # 决战 returns without a status value; its log line before each return says why.
@@ -56,6 +64,7 @@ class LegacyVM:
         self.speed_notice = False
         self.exercise_completed = False
         self.decisive_end = None
+        self.sortie_end = None
         self.snapshots = []
         self.canvas = CANVAS
         self.physical = False  # GetScreen answers the physical size (战役剩余次数 only)
@@ -66,18 +75,23 @@ class LegacyVM:
         self.clear_templates = [(276,254,template('decisive-clear-title.png')),
                                 (766,254,template('decisive-abandon-title.png'))]
         self.config = json.loads((resources / 'assets/legacy/task-defaults.json').read_text(encoding='utf-8'))
-        # 决战 also reads the general page's drop/retirement settings (拆船方式,
-        # 捞*, 图鉴新船, 捞船截图); the task's own page wins on overlap.
+        # 出征与决战共用通用设置中的修理、泡澡、拆船强化、捞船锁定与截图选项；任务本身的参数优先。
         self.config.update(settings.get('general_legacy', {}))
         self.config.update(settings.get('legacy', {}))
-        self.config.update({'前方案A': False, '前方案B': False,
-                            '前方案C': True, '后方案A': False, '后方案B': False, '后方案C': False,
-                            '网络日志': False, '保持加速': False, '大破出征C': False, '大破进击C': False,
-                            '战役开关': False, '演习开关': False})
-        if task == 'sortie':
+        self.config.update({'前方案A': False, '前方案B': False, '前方案C': False,
+                            '后方案A': False, '后方案B': False, '后方案C': False,
+                            '胖次方案A': False, '胖次方案B': False, '胖次方案C': False,
+                            '网络日志': False, '允许网络日志': False, '保持加速': False,
+                            '定时重启': False, '顶号开关': False, '休息模式': False,
+                            '大破出征': False, '大破进击': False,
+                            '大破出征B': False, '大破进击B': False,
+                            '大破出征C': False, '大破进击C': False,
+                            '战役开关': False, '演习开关': False, '决战开关': False})
+        if task in SORTIE_PLANS:
             # Original code stops when count > limit (not >=). Keep that branch
             # and translate the desktop target count to its existing threshold.
-            self.config['战斗次数限制'] = str(int(settings.get('runs', 1))-1)
+            self.config[SORTIE_PLANS[task]['switch']] = True
+            self.config['战斗次数限制'] = str(int(settings.get('runs', 1)) - 1)
         if task == 'campaign':
             # 打战役 runs only with its switch on. Its SL kills and restarts the
             # game (KillApp/RunApp), which the desktop build does not do.
@@ -95,16 +109,19 @@ class LegacyVM:
         self.globals = self.lua.globals()
         for key, value in json.loads((resources / 'assets/legacy/global-defaults.json').read_text()).items():
             self.globals[key.encode()] = value.encode() if isinstance(value, str) else value
-        for name, value in {'现在方案': 'C', '回港': 0, '试用': 1, '心跳时间戳': 0, '渠道服': '',
+        plan_code = SORTIE_PLANS[task]['code'] if task in SORTIE_PLANS else 'C'
+        for name, value in {'现在方案': plan_code, '回港': 0, '试用': 1, '心跳时间戳': 0, '渠道服': '',
                             '点击时间点': -10000, 'X暂存': -1, 'Y暂存': -1,
-                            '有用': 1, '上次养成记录': 0, '战斗次数C': 0, '快修次数C': 0}.items():
+                            '有用': 1, '上次养成记录': 0,
+                            '战斗次数': 0, '战斗次数B': 0, '战斗次数C': 0,
+                            '快修次数': 0, '快修次数B': 0, '快修次数C': 0,
+                            '换船次数': 0, '换船次数B': 0, '换船次数C': 0,
+                            '是否仓满转远征': 0, '挂远征原因': ''}.items():
             self.globals[identifier(name)] = value.encode() if isinstance(value, str) else value
         # 日期 uses the format of the original 当前日期(): MMDD.
         record = {'养成记录': 0, '日期': datetime.now().strftime('%m%d'), '决战BOSS次数': 0}
-        if task == 'decisive':
-            # The original main loads this file at start-up; 决战 keeps the
-            # day's BOSS count in it ("打3次BOSS算一次决战") and resets it itself
-            # when 日期 differs from 当前日期().
+        if task == 'decisive' or task in SORTIE_PLANS:
+            # 决战与出征共用记录文件.txt（决战BOSS次数与养成记录），启动时合并保留已有字段。
             record |= self.read_record()
         self.globals[identifier('TABLE')] = self.to_lua(record)
         self.globals[b'host_sdk'] = self.sdk
@@ -158,20 +175,19 @@ class LegacyVM:
         for marker,value in {'EXPEDITION_CONTINUE':'继续远征确认','DECISIVE_CLEAR':'决战确认通关'}.items():
             page_source=page_source.replace(marker.encode(),value.encode())
         self.lua.execute(page_source)
-        # 战役剩余次数 asks the physical screen width (720 on this frame) and
-        # switches the canvas to it for its digit pattern. Elsewhere GetScreen
-        # keeps its established answer, which sortie's tap centres rely on.
+        # 战役剩余次数与判断导驱防驱依赖物理画布（720x1280）；执行后恢复 540x960 画布。
         self.globals[b'host_physical'] = self.set_physical
-        self.lua.execute(b'''
-            local original = ''' + identifier('战役剩余次数') + b'''
-            ''' + identifier('战役剩余次数') + b''' = function(...)
-                host_physical(true)
-                local result = table.pack(pcall(original, ...))
-                host_physical(false)
-                if not result[1] then error(result[2], 0) end
-                return table.unpack(result, 2, result.n)
-            end
-        ''')
+        for wrapped in ('战役剩余次数', '判断导驱防驱'):
+            self.lua.execute(b'''
+                local original = ''' + identifier(wrapped) + b'''
+                ''' + identifier(wrapped) + b''' = function(...)
+                    host_physical(true)
+                    local result = table.pack(pcall(original, ...))
+                    host_physical(false)
+                    if not result[1] then error(result[2], 0) end
+                    return table.unpack(result, 2, result.n)
+                end
+            ''')
         # The original sortie returns when expedition rewards are ready or the
         # configured battle limit changes its plan to expedition-only mode.
         # Run the original collection function to return home, then finish.
@@ -209,14 +225,15 @@ class LegacyVM:
                     collect()
                 end
             end''')(self.globals[identifier('决战换票')], entry, self.globals[identifier('收远征')])
-        if task == 'sortie':
+        if task in SORTIE_PLANS:
             entry_source = b'''function(collect, sortie)
                 return function()
                     while true do
                         sortie()
-                        local waiting = ''' + identifier('现在方案') + b''' == 'WAIT_PLAN'
+                        local done = ''' + identifier('现在方案') + b''' == 'WAIT_PLAN'
+                            or ''' + identifier('是否仓满转远征') + b''' == 1
                         collect()
-                        if waiting then return end
+                        if done then return end
                     end
                 end
             end'''
@@ -294,7 +311,11 @@ class LegacyVM:
         return result
 
     def compare(self, x, y, color, similarity):
-        actual = self.pixel(x, y)
+        ix, iy = int(round(float(x))), int(round(float(y)))
+        w, h = self.canvas
+        if not (0 <= ix < w and 0 <= iy < h):
+            return False
+        actual = self.pixel(ix, iy)
         tolerance = round((1-float(similarity))*255) + 2  # Two RGB levels for scaled-frame quantization.
         return any(np.all(np.abs(actual-expected) <= np.maximum(extra, tolerance)) for expected,extra in self.colors(color))
 
@@ -351,6 +372,7 @@ class LegacyVM:
                 message=text(args[0])
                 self.log(message[:500])
                 if self.task=='decisive':self.decisive_log(message)
+                elif self.task in SORTIE_PLANS:self.sortie_log(message)
             return 0
         if command==186:
             # SnapShot(path): 决战 saves the drop screen. Keep the file name,
@@ -383,6 +405,10 @@ class LegacyVM:
         if command==229:return 1 if self.points(args[0],args[1] if len(args)>1 else .9) else 0
         if command==2:return 0 if self.compare(*args[:4]) else -1
         if command in (1,119):return ''.join(f'{v:02X}' for v in self.pixel(*args[:2])[::-1]).encode()
+        if command==160:
+            raw_hex=text(args[0] if args else b'000000').strip()
+            if not re.fullmatch(r'[0-9a-fA-F]{6}',raw_hex):return 0,0,0
+            return int(raw_hex[4:6],16),int(raw_hex[2:4],16),int(raw_hex[0:2],16)
         if command==66:return self.find_colors(*args[:8])
         if command==168:
             x1,y1,x2,y2,color,direction,similarity=args[:7]
@@ -412,20 +438,30 @@ class LegacyVM:
             # 图鉴新船 = 新船上锁停止: the original logs this every second forever.
             raise LegacyHalt('决战捞到新船，已按“新船上锁停止”设置上锁并停止，请到船坞查看')
 
+    def sortie_log(self, message):
+        if message.startswith(('仓库满了,停止出征', '仓满了,停止出征')):
+            self.sortie_end = 'dock_full'
+        if message.startswith('有船在慢修') or '晚上11点58到12点3分' in message:
+            self.progress()
+        if message == '新船上锁停止':
+            raise LegacyHalt('出征捞到新船，已按“新船上锁停止”设置上锁并停止，请到船坞查看')
+        if message == '索敌失败,等待人工处理':
+            raise LegacyHalt('出征索敌失败，已按“停止等人工干预”设置停止，请人工处理后继续')
+
     def decisive_wait(self):
         self.progress()
 
     def snapshot(self, filename):
         name=Path(text(filename).replace('\\','/')).name or f'{int(time.time()*1000)}.png'
         if not name.lower().endswith('.png'):name+='.png'
-        folder=self.data/'screenshots'/'decisive'
+        folder=self.data/'screenshots'/self.task
         folder.mkdir(parents=True,exist_ok=True)
         if self.image is not None:
             ok,data=cv2.imencode('.png',cv2.cvtColor(self.image,cv2.COLOR_RGB2BGR))
             if ok:
                 (folder/name).write_bytes(data.tobytes())
                 self.snapshots.append(name)
-                self.log('已保存决战截图：screenshots/decisive/'+name)
+                self.log(f'已保存截图：screenshots/{self.task}/{name}')
         return 1
 
     def read_record(self):

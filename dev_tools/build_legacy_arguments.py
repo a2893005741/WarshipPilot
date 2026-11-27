@@ -16,9 +16,9 @@ tasks={
  'expedition':{'name':'远征','executable':True,'help':'收取已完成远征，并由原舰队继续派遣。'},
  'campaign':{'name':'战役','executable':False,'help':'保存原脚本战役参数；本版尚未接入执行。'},
  'exercise':{'name':'演习','executable':False,'help':'保存原脚本演习参数；本版尚未接入执行。'},
- 'sortie_a':{'name':'方案 A','executable':False,'help':'保存原脚本方案 A 参数；本版尚未接入执行。'},
- 'sortie_b':{'name':'方案 B','executable':False,'help':'保存原脚本方案 B 参数；本版尚未接入执行。'},
- 'sortie':{'name':'方案 C','executable':True,'help':'使用原脚本方案 C 执行出征，修改的方案参数在下次任务启动时使用。'},
+ 'sortie_a':{'name':'方案 A','executable':True,'help':'使用原脚本方案 A 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。'},
+ 'sortie_b':{'name':'方案 B','executable':True,'help':'使用原脚本方案 B 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。'},
+ 'sortie':{'name':'方案 C','executable':True,'help':'使用原脚本方案 C 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。'},
  'decisive':{'name':'决战','executable':True,'help':'使用原脚本决战。'},
 }
 labels={'Scheduler':'调度设置','Expedition':'远征设置','Campaign':'战役设置','Exercise':'演习设置','Map':'关卡与路线','Fleet':'舰队与换船','Repair':'修理设置','Battle':'节点与阵型','Enemy':'敌舰判断','Sortie':'出征设置','Runtime':'运行与限制','Retirement':'拆船与强化','Drop':'捞船与截图','General':'其他设置','Control':'方案控制','Decisive':'决战设置'}
@@ -66,7 +66,7 @@ for field in inventory['fields']:
  entry={'name':re.sub('[ABC]$','',key) if page.startswith('方案') else key,'type':'checkbox' if isinstance(value,bool) else 'number' if isinstance(value,int) else 'input','value':value,'storage':'legacy','key':key,'source':{'page':page,'ui_line':field['ui_definition_line']}}
  options=field.get('legacy_options_in_order')
  if options:entry.update(type='select',option=[{'value':i,'label':s} for i,s in enumerate(options)])
- if key in ('大破出征C','大破进击C'):
+ if key in ('大破出征','大破进击','大破出征B','大破进击B','大破出征C','大破进击C'):
   entry.update(value=False,display='readonly',help='本版固定关闭。')
  args[task].setdefault(group,{})[key]=entry;count+=1
 # Only keep groups that really have options.

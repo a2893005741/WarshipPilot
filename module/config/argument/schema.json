@@ -81,7 +81,7 @@
     "general": {
       "name": "通用设置",
       "executable": false,
-      "help": "原脚本的修理、舰船处理与记录设置，保留配置供后续任务接入。"
+      "help": "原脚本的修理、泡澡、拆船强化、捞船与截图设置，已接入出征（方案 A/B/C）与决战任务。"
     },
     "control": {
       "name": "功能控制台",
@@ -110,18 +110,18 @@
     },
     "sortie_a": {
       "name": "方案 A",
-      "executable": false,
-      "help": "保存原脚本方案 A 参数；本版尚未接入执行。"
+      "executable": true,
+      "help": "使用原脚本方案 A 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。"
     },
     "sortie_b": {
       "name": "方案 B",
-      "executable": false,
-      "help": "保存原脚本方案 B 参数；本版尚未接入执行。"
+      "executable": true,
+      "help": "使用原脚本方案 B 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。"
     },
     "sortie": {
       "name": "方案 C",
       "executable": true,
-      "help": "使用原脚本方案 C 执行出征，修改的方案参数在下次任务启动时使用。"
+      "help": "使用原脚本方案 C 执行出征，沿用通用设置中的修理、泡澡、拆船、强化、捞船与截图设置，修改的方案参数在下次任务启动时生效。大破出征/进击固定关闭，桌面版不自动重启游戏。"
     },
     "decisive": {
       "name": "决战",
@@ -2451,8 +2451,7 @@
           "type": "checkbox",
           "value": false,
           "storage": "task",
-          "key": "enabled",
-          "display": "readonly"
+          "key": "enabled"
         },
         "Priority": {
           "name": "优先级",
@@ -2462,8 +2461,7 @@
           "min": 1,
           "max": 10,
           "storage": "task",
-          "key": "priority",
-          "display": "readonly"
+          "key": "priority"
         },
         "StartTime": {
           "name": "计划时间",
@@ -2471,25 +2469,24 @@
           "value": "00:00",
           "storage": "task",
           "key": "start_time",
-          "display": "readonly"
+          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
-          "name": "执行间隔（分钟）",
+          "name": "重试间隔（分钟）",
           "type": "number",
           "value": 60,
           "min": 1,
           "max": 10080,
           "storage": "task",
           "key": "interval_minutes",
-          "display": "readonly"
+          "help": "本轮完成、船坞已满或其他提前结束时，按此间隔再试。"
         },
         "NextRun": {
           "name": "下次运行",
           "type": "datetime-local",
           "value": "",
           "storage": "scheduler",
-          "key": "NextRun",
-          "display": "readonly"
+          "key": "NextRun"
         },
         "Runs": {
           "name": "执行次数",
@@ -2499,15 +2496,14 @@
           "max": 9999,
           "storage": "task",
           "key": "runs",
-          "display": "readonly"
+          "help": "本轮出征执行的战斗次数，超过该次数后回港并完成本轮。"
         },
         "SaveScreenshots": {
           "name": "保留任务截图",
           "type": "checkbox",
           "value": true,
           "storage": "task",
-          "key": "save_screenshots",
-          "display": "readonly"
+          "key": "save_screenshots"
         }
       },
       "Map": {
@@ -5239,7 +5235,8 @@
               "value": 4,
               "label": "迂回,成功则撤退失败则重启"
             }
-          ]
+          ],
+          "help": "若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。"
         },
         "资源点SL": {
           "name": "资源点SL",
@@ -5250,7 +5247,8 @@
           "source": {
             "page": "方案A",
             "ui_line": 465
-          }
+          },
+          "help": "开启后进入资源点会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "撤退方式": {
           "name": "撤退方式",
@@ -5271,7 +5269,8 @@
               "value": 1,
               "label": "重启"
             }
-          ]
+          ],
+          "help": "推荐“索敌成功后回港”；若选“重启”，桌面版不会自动重启游戏，而是停止并保留现场。"
         },
         "大破出征": {
           "name": "大破出征",
@@ -5282,7 +5281,9 @@
           "source": {
             "page": "方案A",
             "ui_line": 533
-          }
+          },
+          "display": "readonly",
+          "help": "本版固定关闭。"
         },
         "大破进击": {
           "name": "大破进击",
@@ -5293,7 +5294,9 @@
           "source": {
             "page": "方案A",
             "ui_line": 535
-          }
+          },
+          "display": "readonly",
+          "help": "本版固定关闭。"
         },
         "出征SL": {
           "name": "出征SL",
@@ -5304,7 +5307,8 @@
           "source": {
             "page": "方案A",
             "ui_line": 541
-          }
+          },
+          "help": "开启后进入战斗会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "出征BUFF": {
           "name": "出征BUFF",
@@ -5357,7 +5361,8 @@
               "value": 3,
               "label": "停止等人工干预"
             }
-          ]
+          ],
+          "help": "“选阵型时重启”在桌面版会停止并保留现场；“停止等人工干预”会直接停止调度器。"
         },
         "转单横": {
           "name": "转单横",
@@ -5742,8 +5747,7 @@
           "type": "checkbox",
           "value": false,
           "storage": "task",
-          "key": "enabled",
-          "display": "readonly"
+          "key": "enabled"
         },
         "Priority": {
           "name": "优先级",
@@ -5753,8 +5757,7 @@
           "min": 1,
           "max": 10,
           "storage": "task",
-          "key": "priority",
-          "display": "readonly"
+          "key": "priority"
         },
         "StartTime": {
           "name": "计划时间",
@@ -5762,25 +5765,24 @@
           "value": "00:00",
           "storage": "task",
           "key": "start_time",
-          "display": "readonly"
+          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
-          "name": "执行间隔（分钟）",
+          "name": "重试间隔（分钟）",
           "type": "number",
           "value": 60,
           "min": 1,
           "max": 10080,
           "storage": "task",
           "key": "interval_minutes",
-          "display": "readonly"
+          "help": "本轮完成、船坞已满或其他提前结束时，按此间隔再试。"
         },
         "NextRun": {
           "name": "下次运行",
           "type": "datetime-local",
           "value": "",
           "storage": "scheduler",
-          "key": "NextRun",
-          "display": "readonly"
+          "key": "NextRun"
         },
         "Runs": {
           "name": "执行次数",
@@ -5790,15 +5792,14 @@
           "max": 9999,
           "storage": "task",
           "key": "runs",
-          "display": "readonly"
+          "help": "本轮出征执行的战斗次数，超过该次数后回港并完成本轮。"
         },
         "SaveScreenshots": {
           "name": "保留任务截图",
           "type": "checkbox",
           "value": true,
           "storage": "task",
-          "key": "save_screenshots",
-          "display": "readonly"
+          "key": "save_screenshots"
         }
       },
       "Map": {
@@ -8530,7 +8531,8 @@
               "value": 4,
               "label": "迂回,成功则撤退失败则重启"
             }
-          ]
+          ],
+          "help": "若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。"
         },
         "资源点SLB": {
           "name": "资源点SL",
@@ -8541,7 +8543,8 @@
           "source": {
             "page": "方案B",
             "ui_line": 791
-          }
+          },
+          "help": "开启后进入资源点会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "撤退方式B": {
           "name": "撤退方式",
@@ -8562,7 +8565,8 @@
               "value": 1,
               "label": "重启"
             }
-          ]
+          ],
+          "help": "推荐“索敌成功后回港”；若选“重启”，桌面版不会自动重启游戏，而是停止并保留现场。"
         },
         "大破出征B": {
           "name": "大破出征",
@@ -8573,7 +8577,9 @@
           "source": {
             "page": "方案B",
             "ui_line": 859
-          }
+          },
+          "display": "readonly",
+          "help": "本版固定关闭。"
         },
         "大破进击B": {
           "name": "大破进击",
@@ -8584,7 +8590,9 @@
           "source": {
             "page": "方案B",
             "ui_line": 861
-          }
+          },
+          "display": "readonly",
+          "help": "本版固定关闭。"
         },
         "出征SLB": {
           "name": "出征SL",
@@ -8595,7 +8603,8 @@
           "source": {
             "page": "方案B",
             "ui_line": 867
-          }
+          },
+          "help": "开启后进入战斗会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "出征BUFFB": {
           "name": "出征BUFF",
@@ -8648,7 +8657,8 @@
               "value": 3,
               "label": "停止等人工干预"
             }
-          ]
+          ],
+          "help": "“选阵型时重启”在桌面版会停止并保留现场；“停止等人工干预”会直接停止调度器。"
         },
         "转单横B": {
           "name": "转单横",
@@ -9050,16 +9060,18 @@
           "type": "time",
           "value": "00:00",
           "storage": "task",
-          "key": "start_time"
+          "key": "start_time",
+          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
-          "name": "执行间隔（分钟）",
+          "name": "重试间隔（分钟）",
           "type": "number",
           "value": 60,
           "min": 1,
           "max": 10080,
           "storage": "task",
-          "key": "interval_minutes"
+          "key": "interval_minutes",
+          "help": "本轮完成、船坞已满或其他提前结束时，按此间隔再试。"
         },
         "NextRun": {
           "name": "下次运行",
@@ -9075,7 +9087,8 @@
           "min": 1,
           "max": 9999,
           "storage": "task",
-          "key": "runs"
+          "key": "runs",
+          "help": "本轮出征执行的战斗次数，超过该次数后回港并完成本轮。"
         },
         "SaveScreenshots": {
           "name": "保留任务截图",
@@ -11814,7 +11827,8 @@
               "value": 4,
               "label": "迂回,成功则撤退失败则重启"
             }
-          ]
+          ],
+          "help": "若选择“失败重启”相关分支，桌面版不会自动结束或重启游戏，而是停止并保留现场。"
         },
         "资源点SLC": {
           "name": "资源点SL",
@@ -11825,7 +11839,8 @@
           "source": {
             "page": "方案C",
             "ui_line": 1119
-          }
+          },
+          "help": "开启后进入资源点会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "撤退方式C": {
           "name": "撤退方式",
@@ -11846,7 +11861,8 @@
               "value": 1,
               "label": "重启"
             }
-          ]
+          ],
+          "help": "推荐“索敌成功后回港”；若选“重启”，桌面版不会自动重启游戏，而是停止并保留现场。"
         },
         "大破出征C": {
           "name": "大破出征",
@@ -11883,7 +11899,8 @@
           "source": {
             "page": "方案C",
             "ui_line": 1195
-          }
+          },
+          "help": "开启后进入战斗会触发原脚本重启分支；桌面版不自动重启游戏，触发时停止并保留现场。"
         },
         "出征BUFFC": {
           "name": "出征BUFF",
@@ -11936,7 +11953,8 @@
               "value": 3,
               "label": "停止等人工干预"
             }
-          ]
+          ],
+          "help": "“选阵型时重启”在桌面版会停止并保留现场；“停止等人工干预”会直接停止调度器。"
         },
         "转单横C": {
           "name": "转单横",

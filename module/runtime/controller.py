@@ -6,18 +6,20 @@ from datetime import datetime, timezone, timedelta
 import time
 import uuid
 
-from module.legacy.vm import LegacyHalt, LegacyVM, identifier, text
+from module.legacy.vm import LegacyHalt, LegacyVM, SORTIE_PLANS, identifier, text
 from module.runtime.native import NATIVE_TASKS, NativeRun
 from module.logger import atomic_json, now
 from module.config.task_settings import read_tasks
 from module.config.config import Config
 
-SUPPORTED = ('expedition', 'sortie', 'campaign', 'exercise', 'reward', 'decisive')
-NAMES = {'expedition': '远征收取与继续派遣', 'sortie': '原方案C', 'campaign': '原脚本打战役',
+SUPPORTED = ('expedition', 'sortie_a', 'sortie_b', 'sortie', 'campaign', 'exercise', 'reward', 'decisive')
+NAMES = {'expedition': '远征收取与继续派遣', 'sortie_a': '原方案A', 'sortie_b': '原方案B',
+         'sortie': '原方案C', 'campaign': '原脚本打战役',
          'exercise': '原脚本打演习', 'reward': '原脚本收任务', 'decisive': '原脚本决战'}
-SOURCES = {'expedition': 'native', 'sortie': 'original_lua_functions',
-           'campaign': 'original_lua_functions', 'exercise': 'original_lua_functions',
-           'reward': 'original_lua_functions', 'decisive': 'original_lua_functions'}
+SOURCES = {'expedition': 'native', 'sortie_a': 'original_lua_functions', 'sortie_b': 'original_lua_functions',
+           'sortie': 'original_lua_functions', 'campaign': 'original_lua_functions',
+           'exercise': 'original_lua_functions', 'reward': 'original_lua_functions',
+           'decisive': 'original_lua_functions'}
 DECISIVE_REASONS = {'limit': '今日决战次数已打完', 'tickets': '决战票已用完'}
 BURST = 0.4  # seconds: the original taps a button 5 times with 100 ms waits
 CAMPAIGN_BATH = timedelta(milliseconds=900000)  # original: 战役泡澡时间戳 + 900000
@@ -74,6 +76,19 @@ def legacy_next_run(task, current, settings, state, elapsed_ms):
         if end == 'dock_full':
             return current + interval, f'船坞已满，{settings["interval_minutes"]} 分钟后再试'
         return current + interval, f'提前结束，{settings["interval_minutes"]} 分钟后再试'
+    if task in SORTIE_PLANS:
+        end = state.get('出征结束')
+        if end == 'ship_limit_500':
+            return next_daily(current, settings['start_time']), '今日 500 船已捞完，次日计划时间再检查'
+        if end == 'new_ship':
+            return next_daily(current, settings['start_time']), '捞到新船已转远征，次日计划时间再检查'
+        if end == 'dock_full':
+            return current + interval, f'船坞已满，{settings["interval_minutes"]} 分钟后再试'
+        if end == 'ship_ready_stop':
+            return current + interval, f'舰船满级或泡澡转远征，{settings["interval_minutes"]} 分钟后再试'
+        if end == 'repair_limit':
+            return current + interval, f'快修用量已达上限，{settings["interval_minutes"]} 分钟后再试'
+        return current + interval, f'间隔 {settings["interval_minutes"]} 分钟'
     if task == 'campaign':
         if state.get('打战役时间戳'):
             return next_daily(current, settings['start_time']), '今日战役次数已用完'
@@ -125,10 +140,12 @@ class TaskController:
                        'inputs': 0, 'collected': 0, 'battles': 0, 'error': '', 'id': '', 'started': ''}
 
     def state(self):
+        task = self.result.get('task', '')
+        plan = SORTIE_PLANS[task]['plan_id'] if task in SORTIE_PLANS else task
         return deepcopy(self.result) | {'scheduler': self.scheduler, 'supported': list(SUPPORTED),
                                       'enabled': sum(v['enabled'] for k,v in read_tasks(self.runtime.store.root).items() if k in SUPPORTED),
-                                      'due': dict(self.due), 'source': SOURCES.get(self.result.get('task'), ''),
-                                      'plan': 'legacy-C' if self.result.get('task') == 'sortie' else self.result.get('task', ''),
+                                      'due': dict(self.due), 'source': SOURCES.get(task, ''),
+                                      'plan': plan,
                                       'running': self.busy}
 
     @property
@@ -160,7 +177,7 @@ class TaskController:
         if self.busy:
             raise ValueError('已有任务持有当前设备，请先停止或等待完成')
         if task not in SUPPORTED:
-            raise ValueError('目前接入远征、战役、演习、任务奖励、决战和原方案C出征，其他任务尚未适配')
+            raise ValueError('目前接入远征、战役、演习、任务奖励、决战和方案A/B/C出征，其他任务尚未适配')
         if not self.runtime.serial or self.runtime.status != 'live':
             raise ValueError('请先连接舰R并恢复实时画面')
         self.runtime.adb.ensure_input_ready(self.runtime.serial)
@@ -168,7 +185,7 @@ class TaskController:
         settings = tasks[task]
         if task in NATIVE_TASKS:
             return self.start_native(task, settings)
-        if task == 'decisive':
+        if task == 'decisive' or task in SORTIE_PLANS:
             settings = settings | {'general_legacy': tasks['general']['legacy']}
         vm = LegacyVM(self.runtime.resources, self.runtime.store.root, task, settings, self.event, self.page,
                       progress=self.progress)
@@ -409,35 +426,65 @@ class TaskController:
         # Yield the device lock so pause/stop can run between SDK bursts.
 
     def complete(self):
-        task=self.result['task'];settings=self.result['settings']
-        self.result['battles']=int(self.vm.globals[identifier('战斗次数C')] or 0) if task == 'sortie' else 0
-        if self.result['page']!='港区':
+        task = self.result['task']
+        settings = self.result['settings']
+        if task in SORTIE_PLANS:
+            self.result['battles'] = int(self.vm.globals[identifier(SORTIE_PLANS[task]['battles'])] or 0)
+        else:
+            self.result['battles'] = 0
+        if self.result['page'] != '港区':
             raise RuntimeError('原任务未回到母港，不能标记完成')
-        if task=='sortie' and self.result['battles']<settings['runs']:
-            raise RuntimeError('原函数已返回，但尚未达到出征次数，保留现场供核对')
-        if task=='exercise' and not self.vm.exercise_completed:
+        if task == 'exercise' and not self.vm.exercise_completed:
             raise RuntimeError('原演习提前返回，尚未确认两页对手已打完，保留现场供核对')
-        extra=''
-        if task=='decisive':
-            record=self.vm.globals[identifier('TABLE')]
-            bosses=int(record['决战BOSS次数'.encode()] or 0)
-            self.result['battles']=bosses
-            extra=f'；今日 BOSS {bosses} 次（3 次 BOSS 算一次决战）'
-            if text(self.vm.globals[identifier('挂远征原因')] or b''):
-                extra+='；'+text(self.vm.globals[identifier('挂远征原因')]).lstrip('，')
-        self.result.update(status='completed', action='原流程已回港，本轮完成', ended=now())
+        extra = ''
         state = {name: self.vm.globals[identifier(name)] or 0 for name in ('打战役时间戳', '战役泡澡时间戳')}
+        if task in SORTIE_PLANS:
+            plan = SORTIE_PLANS[task]
+            battles = self.result['battles']
+            repairs = int(self.vm.globals[identifier(plan['repairs'])] or 0)
+            swaps = int(self.vm.globals[identifier(plan['swaps'])] or 0)
+            dock_full = int(self.vm.globals[identifier('是否仓满转远征')] or 0)
+            reason_text = text(self.vm.globals[identifier('挂远征原因')] or b'').strip('，, \n')
+            if '快修次数大于10' in reason_text:
+                raise LegacyHalt(f'{NAMES[task]}触发快修防呆已回港停机（{reason_text}），请检查出征与修理设置')
+            if dock_full == 1 or self.vm.sortie_end == 'dock_full':
+                sortie_end = 'dock_full'
+            elif '500条捞完了' in reason_text:
+                sortie_end = 'ship_limit_500'
+            elif '捞到新船' in reason_text:
+                sortie_end = 'new_ship'
+            elif '满级或泡澡' in reason_text:
+                sortie_end = 'ship_ready_stop'
+            elif battles >= settings['runs']:
+                sortie_end = 'completed'
+            elif '战斗次数或者快修次数超出了限制' in reason_text:
+                sortie_end = 'repair_limit'
+            else:
+                raise RuntimeError('原函数已返回，但尚未达到出征次数，保留现场供核对')
+            state['出征结束'] = sortie_end
+            extra = f'；战斗 {battles} 次，快修 {repairs} 次，换船 {swaps} 次'
+            if reason_text:
+                extra += f'（{reason_text}）'
+        if task == 'decisive':
+            record = self.vm.globals[identifier('TABLE')]
+            bosses = int(record['决战BOSS次数'.encode()] or 0)
+            self.result['battles'] = bosses
+            extra = f'；今日 BOSS {bosses} 次（3 次 BOSS 算一次决战）'
+            if text(self.vm.globals[identifier('挂远征原因')] or b''):
+                extra += '；' + text(self.vm.globals[identifier('挂远征原因')]).lstrip('，')
+        self.result.update(status='completed', action='原流程已回港，本轮完成', ended=now())
         if task == 'exercise':
             state['演习完成'] = self.vm.exercise_completed
         if task == 'decisive':
             state['决战结束'] = self.vm.decisive_end
         elapsed = self.vm.sdk(84)  # the VM's millisecond clock (old GetTickCount)
         due, reason = legacy_next_run(task, datetime.now(timezone.utc), settings, state, elapsed)
-        self.due[task]=due.isoformat()
+        self.due[task] = due.isoformat()
         self.save_due()
         self.failures.pop(task, None)
         self.event(f'完成：{NAMES[task]}；下次 {due.astimezone().strftime("%m-%d %H:%M")}（{reason}）{extra}')
-        self.vm=None;self.persist()
+        self.vm = None
+        self.persist()
 
     def tick(self, raw):
         try:
@@ -446,22 +493,27 @@ class TaskController:
                 self.mirror(self.native)
                 return
             self.step(raw)
-            if self.vm and self.result['status']=='running':
-                if self.result['task'] == 'sortie':
-                    self.result['battles']=int(self.vm.globals[identifier('战斗次数C')] or 0)
+            if self.vm and self.result['status'] == 'running':
+                if self.result['task'] in SORTIE_PLANS:
+                    self.result['battles'] = int(self.vm.globals[identifier(SORTIE_PLANS[self.result['task']]['battles'])] or 0)
                 elif self.result['task'] == 'decisive':
-                    self.result['battles']=int(self.vm.globals[identifier('TABLE')]['决战BOSS次数'.encode()] or 0)
-                limit=360 if '战斗' in self.result['page'] else 150
-                if time.monotonic()-self.page_time>limit:
-                    raise RuntimeError('原任务页面长期没有进展：'+self.result['page'])
+                    self.result['battles'] = int(self.vm.globals[identifier('TABLE')]['决战BOSS次数'.encode()] or 0)
+                limit = 360 if '战斗' in self.result['page'] else 150
+                if time.monotonic() - self.page_time > limit:
+                    raise RuntimeError('原任务页面长期没有进展：' + self.result['page'])
         except LegacyHalt as exc:
             # The original stops the whole script here; so does the scheduler.
-            self.vm=None;self.touch=None;self.scheduler=False;self.save_due()
-            self.result.update(status='stopped',action=str(exc)[:300],ended=now())
-            self.event('停止：'+str(exc)[:300]+'；调度器已停止')
+            task = self.result.get('task', '')
+            self.vm = None
+            self.touch = None
+            self.scheduler = False
+            self.save_due()
+            self.result.update(status='stopped', action=str(exc)[:300], ended=now())
+            self.event('停止：' + str(exc)[:300] + '；调度器已停止')
             launcher = getattr(self.runtime, 'launcher', None)
             if launcher:
-                launcher.publish({'instance': '舰R', 'title': '决战已停止', 'content': str(exc)[:200]})
+                title = '决战已停止' if task == 'decisive' else f'{NAMES.get(task, "任务")}已停止'
+                launcher.publish({'instance': '舰R', 'title': title, 'content': str(exc)[:200]})
             self.persist()
         except Exception as exc:
             self.vm=None;self.touch=None

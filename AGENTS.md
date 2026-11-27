@@ -43,7 +43,7 @@
 任务有两条执行路径：
 
 - **原生任务**（远征 `module/expedition`）：用 `module/ui` 的页面图和 `UI` 导航（`ui_goto` / `ui_ensure`），识别规则来自 `assets/pages.json`。
-- **原脚本任务**（方案 C 出征、战役、演习、决战、任务奖励）：由 `module/legacy/vm.py` 在 Lua 5.2 中执行恢复的 `assets/legacy/main.lua52.luac`。任务分支、坐标、触摸序列和延时都留在字节码里。适配层只实现旧引擎的平台操作（截图、比色、点击、记录文件等），不在适配层写任务路线。任务名到原函数的映射见 `vm.py` 中的 `ENTRIES`。
+- **原脚本任务**（出征方案 A / B / C、战役、演习、决战、任务奖励）：由 `module/legacy/vm.py` 在 Lua 5.2 中执行恢复的 `assets/legacy/main.lua52.luac`。任务分支、坐标、触摸序列和延时都留在字节码里。适配层只实现旧引擎的平台操作（截图、比色、点击、记录文件等），不在适配层写任务路线。任务名到原函数的映射见 `vm.py` 中的 `ENTRIES`。
 
 原生代码采用持续的「截图 → 识别 → 操作」状态循环：
 

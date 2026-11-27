@@ -1577,7 +1577,6 @@ sortie_a:
       value: false
       storage: task
       key: enabled
-      display: readonly
     Priority:
       name: 优先级
       help: 数字越小，优先级越高。
@@ -1587,14 +1586,12 @@ sortie_a:
       max: 10
       storage: task
       key: priority
-      display: readonly
     StartTime:
       name: 计划时间
       type: time
       value: 00:00
       storage: task
       key: start_time
-      display: readonly
     IntervalMinutes:
       name: 执行间隔（分钟）
       type: number
@@ -1603,14 +1600,12 @@ sortie_a:
       max: 10080
       storage: task
       key: interval_minutes
-      display: readonly
     NextRun:
       name: 下次运行
       type: datetime-local
       value: ''
       storage: scheduler
       key: NextRun
-      display: readonly
     Runs:
       name: 执行次数
       type: number
@@ -1619,14 +1614,12 @@ sortie_a:
       max: 9999
       storage: task
       key: runs
-      display: readonly
     SaveScreenshots:
       name: 保留任务截图
       type: checkbox
       value: true
       storage: task
       key: save_screenshots
-      display: readonly
   Map:
     自定义:
       name: 自定义
@@ -3389,6 +3382,8 @@ sortie_a:
       source:
         page: 方案A
         ui_line: 533
+      display: readonly
+      help: 本版固定关闭。
     大破进击:
       name: 大破进击
       type: checkbox
@@ -3398,6 +3393,8 @@ sortie_a:
       source:
         page: 方案A
         ui_line: 535
+      display: readonly
+      help: 本版固定关闭。
     出征SL:
       name: 出征SL
       type: checkbox
@@ -3688,7 +3685,6 @@ sortie_b:
       value: false
       storage: task
       key: enabled
-      display: readonly
     Priority:
       name: 优先级
       help: 数字越小，优先级越高。
@@ -3698,14 +3694,12 @@ sortie_b:
       max: 10
       storage: task
       key: priority
-      display: readonly
     StartTime:
       name: 计划时间
       type: time
       value: 00:00
       storage: task
       key: start_time
-      display: readonly
     IntervalMinutes:
       name: 执行间隔（分钟）
       type: number
@@ -3714,14 +3708,12 @@ sortie_b:
       max: 10080
       storage: task
       key: interval_minutes
-      display: readonly
     NextRun:
       name: 下次运行
       type: datetime-local
       value: ''
       storage: scheduler
       key: NextRun
-      display: readonly
     Runs:
       name: 执行次数
       type: number
@@ -3730,14 +3722,12 @@ sortie_b:
       max: 9999
       storage: task
       key: runs
-      display: readonly
     SaveScreenshots:
       name: 保留任务截图
       type: checkbox
       value: true
       storage: task
       key: save_screenshots
-      display: readonly
   Map:
     自定义B:
       name: 自定义
@@ -5500,6 +5490,8 @@ sortie_b:
       source:
         page: 方案B
         ui_line: 859
+      display: readonly
+      help: 本版固定关闭。
     大破进击B:
       name: 大破进击
       type: checkbox
@@ -5509,6 +5501,8 @@ sortie_b:
       source:
         page: 方案B
         ui_line: 861
+      display: readonly
+      help: 本版固定关闭。
     出征SLB:
       name: 出征SL
       type: checkbox

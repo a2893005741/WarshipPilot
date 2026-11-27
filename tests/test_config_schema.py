@@ -78,18 +78,26 @@ class SchemaTest(unittest.TestCase):
         with self.assertRaises(ValueError):save_field(self.root,'sortie.Scheduler.Enable','true')
 
     def test_readonly_safety_and_unimplemented_schedule_are_rejected(self):
+        with self.assertRaises(ValueError):save_field(self.root,field_path('sortie_a','大破出征'),True)
+        with self.assertRaises(ValueError):save_field(self.root,field_path('sortie_a','大破进击'),True)
+        with self.assertRaises(ValueError):save_field(self.root,field_path('sortie_b','大破出征B'),True)
+        with self.assertRaises(ValueError):save_field(self.root,field_path('sortie_b','大破进击B'),True)
         with self.assertRaises(ValueError):save_field(self.root,field_path('sortie','大破出征C'),True)
-        with self.assertRaises(ValueError):save_field(self.root,'sortie_a.Scheduler.Enable',True)
+        with self.assertRaises(ValueError):save_field(self.root,field_path('sortie','大破进击C'),True)
         with self.assertRaises(ValueError):save_field(self.root,field_path('campaign','战役SL'),True)
 
-    def test_campaign_exercise_and_reward_schedules_are_editable(self):
+    def test_campaign_exercise_reward_and_sortie_schedules_are_editable(self):
         save_field(self.root,'campaign.Scheduler.Enable',True)
         save_field(self.root,'reward.Scheduler.Enable',True)
         save_field(self.root,'exercise.Scheduler.Enable',True)
         save_field(self.root,'decisive.Scheduler.Enable',True)
+        save_field(self.root,'sortie_a.Scheduler.Enable',True)
+        save_field(self.root,'sortie_b.Scheduler.Enable',True)
+        save_field(self.root,'sortie.Scheduler.Enable',True)
         tasks=read_tasks(self.root)
         self.assertTrue(tasks['campaign']['enabled'] and tasks['reward']['enabled'] and tasks['exercise']['enabled'])
         self.assertTrue(tasks['decisive']['enabled'])
+        self.assertTrue(tasks['sortie_a']['enabled'] and tasks['sortie_b']['enabled'] and tasks['sortie']['enabled'])
         self.assertEqual((tasks['campaign']['start_time'],tasks['reward']['interval_minutes']),('00:10',30))
 
     def test_next_run_updates_group_and_live_scheduler_document(self):

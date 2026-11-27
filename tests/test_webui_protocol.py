@@ -112,6 +112,28 @@ class ProtocolTest(unittest.TestCase):
             self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'exercise'})['ok'])
             self.assertEqual(self.runtime.automation.started, ['exercise'])
 
+    def test_sortie_plans_can_be_configured_queued_and_run_through_webui(self):
+        with self.client.websocket_connect('/api/v1/ws') as ws:
+            self.login(ws)
+            patched = self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_a.Scheduler.Enable', 'value': True},
+                {'path': 'sortie_a.Fleet.出征舰队', 'value': 1},
+                {'path': 'sortie_b.Scheduler.Enable', 'value': True},
+                {'path': 'sortie_b.Map.章B', 'value': 5}]})
+            self.assertTrue(patched['ok'])
+            refused = self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_a.Sortie.大破出征', 'value': True}]})
+            self.assertEqual(refused['error']['code'], 'READ_ONLY')
+            overview = self.call(ws, 'overview.get', {'instance': INSTANCE})['result']
+            names = [row['name'] for row in overview['tasks']]
+            self.assertIn('sortie_a', names)
+            self.assertIn('sortie_b', names)
+            self.assertTrue(self.call(ws, 'tasks.runNow', {'instance': INSTANCE, 'task': 'sortie_a'})['ok'])
+            self.assertIn('sortie_a', self.runtime.automation.due)
+            self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'sortie_a'})['ok'])
+            self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'sortie_b'})['ok'])
+            self.assertEqual(self.runtime.automation.started, ['sortie_a', 'sortie_b'])
+
     def test_wrong_password_is_refused_and_rate_limited(self):
         with self.client.websocket_connect('/api/v1/ws') as ws:
             ws.receive_json()
