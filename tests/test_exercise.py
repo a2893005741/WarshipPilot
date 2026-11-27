@@ -193,15 +193,22 @@ class ExerciseVisionTest(unittest.TestCase):
         back = '509|25|C5C1C1,500|31|C6C2C1,519|31|C5C1C1,509|52|C6C2C1,505|51|C6C2C1,514|51|C5C2C1'
         tab2 = '502|250|E48410'
         tab1 = '502|125|E48410'
-        v561_strokes = '522|311|FFFFFF,522|319|FFFFFF,507|316|FFFFFF,510|307|FFFFFF,517|310|FFFFFF'
+        v561_strokes = '522|311|FFFFFF,522|319|FFFFFF,507|316|FFFFFF,510|307|FFFFFF'
         v561_bg = '518|304|E48410'
         old_top_bg = '523|319|E48410,523|307|E48410'
 
         with patch('module.vision.color.to_screen', TaskController.screen_point):
             valid = np.zeros((720, 1280, 3), np.uint8)
-            paint_points(valid, f'{back},{tab2},{v561_strokes},{v561_bg},{old_top_bg}')
+            paint_points(valid, f'{back},{tab2},{v561_strokes},{v561_bg},{old_top_bg},479|933|FFFFFF')
             machine.feed(png(valid))
             self.assertEqual(current_page(), '出征-演习'.encode())
+            self.assertEqual(machine.sdk(229, b'479|933|BEBCBF', 0.9), 1)
+            self.assertEqual(machine.sdk(229, b'51|933|BEBCBF', 0.9), 0)
+
+            second_page = np.zeros((720, 1280, 3), np.uint8)
+            paint_points(second_page, f'{back},{tab2},{v561_strokes},{v561_bg},{old_top_bg},51|933|FFFFFF')
+            machine.feed(png(second_page))
+            self.assertEqual(machine.sdk(229, b'51|933|BEBCBF', 0.9), 1)
 
             white_overlay = np.zeros((720, 1280, 3), np.uint8)
             paint_points(white_overlay, f'{back},{tab2},{v561_strokes},518|304|FFFFFF,{old_top_bg}')

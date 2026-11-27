@@ -298,7 +298,7 @@ class LegacyVM:
         # 游戏 5.6.1 的「演习」标签字体下移约 2px，原 523|319 与 523|307 落在「习」字顶横上方。
         return self.points(
             '522|311|FFFFFE-555555,522|319|FFFFFE-555555,507|316|FFFFFE-555555,'
-            '510|307|FFFFFE-555555,517|310|FFFFFE-555555,518|304|E48410',
+            '510|307|FFFFFE-555555,518|304|E48410',
             0.9,
         )
 
@@ -337,6 +337,8 @@ class LegacyVM:
 
     def points(self, expression, similarity):
         expression = text(expression)
+        if self.task == 'exercise' and expression in ('479|933|BEBCBF', '51|933|BEBCBF'):
+            expression = expression.replace('BEBCBF', 'BEBCBF|FFFFFF')
         if expression not in self.patterns:
             parsed=[]
             for point in expression.split(','):
