@@ -128,6 +128,7 @@ class LegacyVM:
         self.globals[b'host_page'] = lambda value: self.page_changed(text(value)) if value is not None else None
         self.globals[b'host_continue'] = self.expedition_continue
         self.globals[b'host_decisive_clear'] = self.decisive_clear
+        self.globals[b'host_exercise_page'] = self.exercise_page
         self.globals[b'host_split'] = lambda value,separator: self.lua.table_from(value.split(separator))
         # Old TableSize also measures strings: 当前日期() pads "5" to "05" with it.
         self.lua.execute(b'''
@@ -168,11 +169,18 @@ class LegacyVM:
                     LuaAuxLib.LuaAuxLid(13, true)
                 end
                 local value = original(...)
+                if value == nil and ''' + identifier('返回键') + b'''() == 1 and ''' + identifier('选项卡位置') + b'''() == 2 and host_exercise_page() then
+                    value = 'EXERCISE_PAGE'
+                    if ''' + identifier('有用') + b''' == 0 then
+                        ''' + identifier('点击按钮') + b'''('RETURN_BTN')
+                    end
+                end
                 host_page(value)
                 return value
             end
         '''
-        for marker,value in {'EXPEDITION_CONTINUE':'继续远征确认','DECISIVE_CLEAR':'决战确认通关'}.items():
+        for marker,value in {'EXPEDITION_CONTINUE':'继续远征确认','DECISIVE_CLEAR':'决战确认通关',
+                             'EXERCISE_PAGE':'出征-演习','RETURN_BTN':'点击返回'}.items():
             page_source=page_source.replace(marker.encode(),value.encode())
         self.lua.execute(page_source)
         # 战役剩余次数与判断导驱防驱依赖物理画布（720x1280）；执行后恢复 540x960 画布。
@@ -285,6 +293,14 @@ class LegacyVM:
             patch=cv2.cvtColor(self.image[y:y+h,x:x+w], cv2.COLOR_RGB2BGR)
             if float(cv2.matchTemplate(patch,template,cv2.TM_CCOEFF_NORMED)[0,0])<.96:return False
         return bool(np.all(np.abs(self.image[610,645].astype(int)-[34,143,246])<35))
+
+    def exercise_page(self):
+        # 游戏 5.6.1 的「演习」标签字体下移约 2px，原 523|319 与 523|307 落在「习」字顶横上方。
+        return self.points(
+            '522|311|FFFFFE-555555,522|319|FFFFFE-555555,507|316|FFFFFE-555555,'
+            '510|307|FFFFFE-555555,517|310|FFFFFE-555555,518|304|E48410',
+            0.9,
+        )
 
     def set_physical(self, value):
         self.physical = bool(value)

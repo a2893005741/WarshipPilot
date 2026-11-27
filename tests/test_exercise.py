@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import cv2
+import numpy as np
 
 from module.api.alas.config_adapter import alas_schema
 from module.config.schema import config_values, save_field, schema
@@ -185,6 +186,32 @@ class ExerciseVisionTest(unittest.TestCase):
         self.assertEqual(machine.find_colors(539, 959, 539, 959, b'FFFFFF', b'', 0, 1), (539, 959))
         machine.feed(frame())
         self.assertEqual(machine.find_colors(539, 959, 539, 959, b'FFFFFF', b'', 0, 1), (-1, -1))
+
+    def test_v561_shifted_exercise_tab_is_recognized_without_false_positives(self):
+        machine = vm('exercise')
+        current_page = machine.globals[identifier('现在画面')]
+        back = '509|25|C5C1C1,500|31|C6C2C1,519|31|C5C1C1,509|52|C6C2C1,505|51|C6C2C1,514|51|C5C2C1'
+        tab2 = '502|250|E48410'
+        tab1 = '502|125|E48410'
+        v561_strokes = '522|311|FFFFFF,522|319|FFFFFF,507|316|FFFFFF,510|307|FFFFFF,517|310|FFFFFF'
+        v561_bg = '518|304|E48410'
+        old_top_bg = '523|319|E48410,523|307|E48410'
+
+        with patch('module.vision.color.to_screen', TaskController.screen_point):
+            valid = np.zeros((720, 1280, 3), np.uint8)
+            paint_points(valid, f'{back},{tab2},{v561_strokes},{v561_bg},{old_top_bg}')
+            machine.feed(png(valid))
+            self.assertEqual(current_page(), '出征-演习'.encode())
+
+            white_overlay = np.zeros((720, 1280, 3), np.uint8)
+            paint_points(white_overlay, f'{back},{tab2},{v561_strokes},518|304|FFFFFF,{old_top_bg}')
+            machine.feed(png(white_overlay))
+            self.assertIsNone(current_page())
+
+            wrong_tab = np.zeros((720, 1280, 3), np.uint8)
+            paint_points(wrong_tab, f'{back},{tab1},{v561_strokes},{v561_bg},{old_top_bg}')
+            machine.feed(png(wrong_tab))
+            self.assertNotEqual(current_page(), '出征-演习'.encode())
 
 
 class ExerciseSettingsAndScheduleTest(unittest.TestCase):
