@@ -80,6 +80,8 @@ def legacy_next_run(task, current, settings, state, elapsed_ms):
         end = state.get('出征结束')
         if end == 'ship_limit_500':
             return next_daily(current, settings['start_time']), '今日 500 船已捞完，次日计划时间再检查'
+        if end == 'pants_full':
+            return next_daily(current, settings['start_time']), '今日胖次已捞满，次日计划时间再检查'
         if end == 'new_ship':
             return next_daily(current, settings['start_time']), '捞到新船已转远征，次日计划时间再检查'
         if end == 'dock_full':
@@ -231,10 +233,20 @@ class TaskController:
                 self.result.update(status='completed', action='原生任务完成，已回港', ended=now())
                 task = self.result['task']
                 due, reason = next_run(datetime.now(timezone.utc), self.result['settings']['interval_minutes'], result)
-                self.due[task] = due.isoformat()
+                disabled_while_running = (
+                    self.result.get('status') == 'stopping'
+                    or (self.result.get('settings', {}).get('enabled')
+                        and not read_tasks(self.runtime.store.root).get(task, {}).get('enabled', False))
+                )
+                if disabled_while_running:
+                    self.due.pop(task, None)
+                    schedule_note = f'任务已关闭，不安排下次（{reason}）'
+                else:
+                    self.due[task] = due.isoformat()
+                    schedule_note = f'下次 {due.astimezone().strftime("%m-%d %H:%M")}（{reason}）'
                 self.save_due()
                 self.runtime.store.event(f'原生任务 · 完成：{NAMES[task]}，收取 {self.result["collected"]} 个远征；'
-                                         f'下次 {due.astimezone().strftime("%m-%d %H:%M")}（{reason}）')
+                                         f'{schedule_note}')
                 if getattr(result, 'chapters', None):
                     mode = MODES.get(getattr(result, 'mode', ''), '')
                     self.runtime.store.event(f'原生任务 · 远征逐章倒计时（{mode}）：' + chapter_summary(result.chapters))
@@ -310,6 +322,21 @@ class TaskController:
         self.touch = None
         self.result.update(status='stopped', action=message)
         self.event(message)
+        self.persist()
+
+    def cancel_task(self, task):
+        """Clear schedule and stop the active run when a task is disabled."""
+        if task not in SUPPORTED:
+            return
+        self.due.pop(task, None)
+        self.failures.pop(task, None)
+        if self.busy and self.result.get('task') == task:
+            self.stop(f'{NAMES.get(task, task)}已关闭，任务已取消')
+        enabled_any = any(c['enabled'] for k, c in read_tasks(self.runtime.store.root).items() if k in SUPPORTED)
+        if self.scheduler and not enabled_any:
+            self.scheduler = False
+            self.event('所有任务已关闭，调度器已停止')
+        self.save_due()
         self.persist()
 
     def load_due(self):
@@ -455,6 +482,8 @@ class TaskController:
                 sortie_end = 'new_ship'
             elif '满级或泡澡' in reason_text:
                 sortie_end = 'ship_ready_stop'
+            elif self.vm.config.get(plan['pants_switch']) and '脚本设置不战斗,转远征' in reason_text:
+                sortie_end = 'pants_full'
             elif battles >= settings['runs']:
                 sortie_end = 'completed'
             elif '战斗次数或者快修次数超出了限制' in reason_text:
@@ -479,10 +508,19 @@ class TaskController:
             state['决战结束'] = self.vm.decisive_end
         elapsed = self.vm.sdk(84)  # the VM's millisecond clock (old GetTickCount)
         due, reason = legacy_next_run(task, datetime.now(timezone.utc), settings, state, elapsed)
-        self.due[task] = due.isoformat()
+        disabled_while_running = (
+            self.result.get('status') == 'stopping'
+            or (settings.get('enabled') and not read_tasks(self.runtime.store.root).get(task, {}).get('enabled', False))
+        )
+        if disabled_while_running:
+            self.due.pop(task, None)
+            schedule_note = f'任务已关闭，不安排下次（{reason}）'
+        else:
+            self.due[task] = due.isoformat()
+            schedule_note = f'下次 {due.astimezone().strftime("%m-%d %H:%M")}（{reason}）'
         self.save_due()
         self.failures.pop(task, None)
-        self.event(f'完成：{NAMES[task]}；下次 {due.astimezone().strftime("%m-%d %H:%M")}（{reason}）{extra}')
+        self.event(f'完成：{NAMES[task]}；{schedule_note}{extra}')
         self.vm = None
         self.persist()
 

@@ -140,6 +140,9 @@ def create_app(runtime: Runtime, key: str, shutdown):
                 settings = TaskSettingsRequest.model_validate(body)
                 with runtime.lock:
                     result = save_task(runtime.store.root, settings.task, settings.settings)
+                    if not settings.settings.enabled and hasattr(runtime.automation, 'cancel_task'):
+                        runtime.automation.cancel_task(settings.task)
+                runtime.wake.set()
                 runtime.store.event('已保存任务参数草稿：' + settings.task)
                 return JSONResponse(result)
             if action == "legacy-settings":

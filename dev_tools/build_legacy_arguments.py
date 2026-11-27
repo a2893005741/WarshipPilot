@@ -59,11 +59,12 @@ count=0
 for field in inventory['fields']:
  key=field['legacy_key'];page=field['page']
  if key not in defaults or re.search('注册码|密码|账号|帐号|token|密钥|邮箱|手机|SPT|包名|IOS|配置文件',key,re.I):continue
- task={'方案A':'sortie_a','方案B':'sortie_b','方案C':'sortie'}.get(page)
+ task={'方案A':'sortie_a','方案B':'sortie_b','方案C':'sortie','胖次方案A':'sortie_a','胖次方案B':'sortie_b','胖次方案C':'sortie'}.get(key) or {'方案A':'sortie_a','方案B':'sortie_b','方案C':'sortie'}.get(page)
  if not task:
   task='campaign' if key.startswith('战役') else 'exercise' if key.startswith('演习') else 'decisive' if key.startswith('决战') or key in ['肌肉记忆','关键一击','黑科技','长跑训练','抱头蹲防','满编后买经验','教官用技能','U47','U81','换票资源','351','U96','U1206','鹦鹉螺','U1405','鲃鱼','开局SL潜艇'] else 'control' if page=='功能控制台' else 'general'
- group=group_for(key,task);value=defaults[key]
- entry={'name':re.sub('[ABC]$','',key) if page.startswith('方案') else key,'type':'checkbox' if isinstance(value,bool) else 'number' if isinstance(value,int) else 'input','value':value,'storage':'legacy','key':key,'source':{'page':page,'ui_line':field['ui_definition_line']}}
+ group='Map' if key in ('胖次方案A','胖次方案B','胖次方案C') else group_for(key,task);value=defaults[key]
+ name='捞满胖次转远征' if key in ('胖次方案A','胖次方案B','胖次方案C') else (re.sub('[ABC]$','',key) if page.startswith('方案') else key)
+ entry={'name':name,'type':'checkbox' if isinstance(value,bool) else 'number' if isinstance(value,int) else 'input','value':value,'storage':'legacy','key':key,'source':{'page':page,'ui_line':field['ui_definition_line']}}
  options=field.get('legacy_options_in_order')
  if options:entry.update(type='select',option=[{'value':i,'label':s} for i,s in enumerate(options)])
  if key in ('大破出征','大破进击','大破出征B','大破进击B','大破出征C','大破进击C'):

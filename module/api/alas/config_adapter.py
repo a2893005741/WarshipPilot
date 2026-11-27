@@ -176,6 +176,8 @@ class ConfigAdapter:
                 save_field(self.root, change.path, value)
                 if change.path.endswith('.Scheduler.NextRun'):
                     runtime.automation.due = Config(self.root).section('Scheduler').get('NextRun', {})
+                elif change.path.endswith('.Scheduler.Enable') and value is False and hasattr(runtime.automation, 'cancel_task'):
+                    runtime.automation.cancel_task(change.path.split('.', 1)[0])
         runtime.wake.set()
         return self.get()
 

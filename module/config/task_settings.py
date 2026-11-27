@@ -10,6 +10,7 @@ TASKS = ('expedition', 'campaign', 'exercise', 'reward', 'sortie', 'sortie_a', '
 EXECUTABLE = ['expedition', 'campaign', 'exercise', 'reward', 'sortie_a', 'sortie_b', 'sortie', 'decisive']
 # Decisive-only originals that earlier releases showed on the 功能控制台 page.
 DECISIVE_FROM_CONTROL = ('换票资源', '351', 'U96', 'U1206', '鹦鹉螺', 'U1405', '鲃鱼', '开局SL潜艇')
+PANTS_FROM_CONTROL = {'sortie_a': '胖次方案A', 'sortie_b': '胖次方案B', 'sortie': '胖次方案C'}
 
 
 class TaskDraft(BaseModel):
@@ -62,6 +63,13 @@ def read_tasks(root):
             for key in DECISIVE_FROM_CONTROL:
                 if key in earlier and key not in legacy:
                     legacy[key] = earlier[key]
+            raw = raw | {'legacy': legacy}
+        elif task in PANTS_FROM_CONTROL:
+            earlier = saved.get('control', {}).get('Control', {})
+            key = PANTS_FROM_CONTROL[task]
+            legacy = dict(raw.get('legacy', {}))
+            if key in earlier and key not in legacy:
+                legacy[key] = earlier[key]
             raw = raw | {'legacy': legacy}
         tasks[task] = TaskDraft.model_validate(defaults | raw).model_dump()
     return tasks

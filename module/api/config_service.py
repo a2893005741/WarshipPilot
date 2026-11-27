@@ -19,5 +19,7 @@ class ConfigService:
             result = save_field(runtime.store.root, path, value)
             if path.endswith('.Scheduler.NextRun'):
                 runtime.automation.due = Config(runtime.store.root).section('Scheduler').get('NextRun', {})
+            elif path.endswith('.Scheduler.Enable') and value is False and hasattr(runtime.automation, 'cancel_task'):
+                runtime.automation.cancel_task(path.split('.', 1)[0])
         runtime.wake.set()
         return result

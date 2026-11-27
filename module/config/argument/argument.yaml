@@ -1134,33 +1134,6 @@ control:
       source:
         page: 功能控制台
         ui_line: 131
-    胖次方案A:
-      name: 胖次方案A
-      type: checkbox
-      value: false
-      storage: legacy
-      key: 胖次方案A
-      source:
-        page: 功能控制台
-        ui_line: 136
-    胖次方案B:
-      name: 胖次方案B
-      type: checkbox
-      value: false
-      storage: legacy
-      key: 胖次方案B
-      source:
-        page: 功能控制台
-        ui_line: 137
-    胖次方案C:
-      name: 胖次方案C
-      type: checkbox
-      value: false
-      storage: legacy
-      key: 胖次方案C
-      source:
-        page: 功能控制台
-        ui_line: 138
     前方案A:
       name: 前方案A
       type: checkbox
@@ -1949,6 +1922,15 @@ sortie_a:
       source:
         page: 方案A
         ui_line: 456
+    胖次方案A:
+      name: 捞满胖次转远征
+      type: checkbox
+      value: false
+      storage: legacy
+      key: 胖次方案A
+      source:
+        page: 功能控制台
+        ui_line: 136
   Fleet:
     出征舰队:
       name: 出征舰队
@@ -4057,6 +4039,15 @@ sortie_b:
       source:
         page: 方案B
         ui_line: 782
+    胖次方案B:
+      name: 捞满胖次转远征
+      type: checkbox
+      value: false
+      storage: legacy
+      key: 胖次方案B
+      source:
+        page: 功能控制台
+        ui_line: 137
   Fleet:
     出征舰队B:
       name: 出征舰队
@@ -6165,6 +6156,15 @@ sortie:
       source:
         page: 方案C
         ui_line: 1110
+    胖次方案C:
+      name: 捞满胖次转远征
+      type: checkbox
+      value: false
+      storage: legacy
+      key: 胖次方案C
+      source:
+        page: 功能控制台
+        ui_line: 138
   Fleet:
     出征舰队C:
       name: 出征舰队

@@ -16,7 +16,7 @@ from module.config.schema import save_field, schema
 from module.config.task_settings import EXECUTABLE, TaskDraft, read_tasks, save_task
 from module.legacy.vm import LegacyHalt, LegacyVM, SORTIE_PLANS, identifier
 from module.runtime.controller import NAMES, SUPPORTED, TaskController, legacy_next_run, next_daily
-from tests.synthetic import frame_for
+from tests.synthetic import frame_for, paint_points
 from tests.test_exercise import png
 from tests.test_legacy_tasks import vm
 from tests.test_scheduler import Runtime
@@ -80,7 +80,7 @@ class SortieConfigAndVMTest(unittest.TestCase):
                 legacy_override = {key: True for key in heavy_keys} | {
                     '前方案A': False, '前方案B': False, '前方案C': False,
                     '后方案A': True, '后方案B': True, '后方案C': True,
-                    '胖次方案A': True, '胖次方案B': True, '胖次方案C': True,
+                    '前远征': True, '后远征': False,
                     '定时重启': True, '顶号开关': True, '休息模式': True,
                     '拆船方式': 1,
                 }
@@ -90,11 +90,12 @@ class SortieConfigAndVMTest(unittest.TestCase):
                 ).machine
                 self.assertEqual(machine.globals[identifier('现在方案')], expected_code.encode())
                 self.assertTrue(machine.config[expected_switch])
+                self.assertTrue(machine.config['后远征'])
                 for other_task, info in SORTIE_PLANS.items():
                     if other_task != task:
                         self.assertFalse(machine.config[info['switch']])
                 for disabled in ('后方案A', '后方案B', '后方案C', '胖次方案A', '胖次方案B', '胖次方案C',
-                                 '网络日志', '允许网络日志', '保持加速', '定时重启', '顶号开关', '休息模式',
+                                 '前远征', '网络日志', '允许网络日志', '保持加速', '定时重启', '顶号开关', '休息模式',
                                  '战役开关', '演习开关', '决战开关', *heavy_keys):
                     self.assertFalse(machine.config[disabled])
                 self.assertEqual(machine.config['战斗次数限制'], '3')
@@ -323,6 +324,54 @@ class SortieReplayTest(unittest.TestCase):
             self.assertEqual(controller.result['task'], 'sortie_b')
             self.assertEqual(controller.vm.config['快修用量限制'], '77')
             self.assertEqual(controller.state()['plan'], 'legacy-B')
+
+    def test_pants_plan_options_moved_to_sortie_map_and_migrated_from_control(self):
+        ui = alas_schema()
+        for task, key in (('sortie_a', '胖次方案A'), ('sortie_b', '胖次方案B'), ('sortie', '胖次方案C')):
+            self.assertIn(key, ui['args'][task]['Map'])
+            self.assertNotIn(key, ui['args']['control']['Control'])
+            text_info = ui['translations'].get('TaskArgs', {}).get(task, {}).get('Map', {}).get(key) \
+                or ui['translations']['Map'][key]
+            self.assertEqual(text_info['name'], '捞满胖次转远征')
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            Config(root).save_section('Tasks', {'control': {'Control': {'胖次方案B': True}}})
+            self.assertTrue(read_tasks(root)['sortie_b']['legacy']['胖次方案B'])
+
+        machine = SortieReplay(task='sortie_b', legacy={'胖次方案B': True}).machine
+        self.assertTrue(machine.config['胖次方案B'])
+        self.assertFalse(machine.config['前方案B'])
+        self.assertTrue(machine.config['前远征'])
+        self.assertTrue(machine.config['后远征'])
+
+    def test_pants_full_exits_via_before_expedition_and_schedules_next_daily(self):
+        with patch('module.vision.color.to_screen', TaskController.screen_point):
+            sortie_screen = frame_for('出征-出征')
+            paint_points(sortie_screen, '323|409|E6E6E6,345|415|E6E6E6,233|436|E6E6E6,344|517|E6E6E6,157|501|E6E6E6,308|600|E6E6E6')
+            paint_points(sortie_screen, '509|754|22130A,522|743|A36939,507|768|925D33')
+            paint_points(sortie_screen,
+                         '518|777|F7F4F2,515|777|FAF8F7,512|782|FBFAF8,509|780|F7F4F2,'
+                         '510|781|FFFEFE,518|778|F3EEEA,514|781|FBFAF8')
+            pants_full_frame = png(sortie_screen)
+
+        replay = SortieReplay(task='sortie_b', runs=5, legacy={'胖次方案B': True})
+        replay.run(pants_full_frame, lambda *a: self.home)
+        self.assertEqual(len(replay.inputs), 1)  # clicks return home once
+        self.assertEqual(replay.machine.globals[identifier('现在方案')], '挂远征'.encode())
+        self.assertEqual(replay.machine.globals[identifier('战斗次数B')], 0)
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            save_field(root, 'sortie_b.Scheduler.Enable', True)
+            save_field(root, 'sortie_b.Scheduler.StartTime', '00:20')
+            controller = TaskController(Runtime(root))
+            controller.vm = replay.machine
+            controller.result.update(task='sortie_b', page='港区', settings=read_tasks(root)['sortie_b'])
+            controller.complete()
+            self.assertEqual(controller.result['status'], 'completed')
+            due = datetime.fromisoformat(controller.due['sortie_b'])
+            self.assertEqual(due.astimezone().strftime('%H:%M'), '00:20')
 
 
 if __name__ == '__main__':

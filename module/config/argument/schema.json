@@ -1865,39 +1865,6 @@
             "ui_line": 131
           }
         },
-        "胖次方案A": {
-          "name": "胖次方案A",
-          "type": "checkbox",
-          "value": false,
-          "storage": "legacy",
-          "key": "胖次方案A",
-          "source": {
-            "page": "功能控制台",
-            "ui_line": 136
-          }
-        },
-        "胖次方案B": {
-          "name": "胖次方案B",
-          "type": "checkbox",
-          "value": false,
-          "storage": "legacy",
-          "key": "胖次方案B",
-          "source": {
-            "page": "功能控制台",
-            "ui_line": 137
-          }
-        },
-        "胖次方案C": {
-          "name": "胖次方案C",
-          "type": "checkbox",
-          "value": false,
-          "storage": "legacy",
-          "key": "胖次方案C",
-          "source": {
-            "page": "功能控制台",
-            "ui_line": 138
-          }
-        },
         "前方案A": {
           "name": "前方案A",
           "type": "checkbox",
@@ -2469,7 +2436,7 @@
           "value": "00:00",
           "storage": "task",
           "key": "start_time",
-          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
+          "help": "首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
           "name": "重试间隔（分钟）",
@@ -2966,6 +2933,18 @@
             "page": "方案A",
             "ui_line": 456
           }
+        },
+        "胖次方案A": {
+          "name": "捞满胖次转远征",
+          "type": "checkbox",
+          "value": false,
+          "storage": "legacy",
+          "key": "胖次方案A",
+          "source": {
+            "page": "功能控制台",
+            "ui_line": 136
+          },
+          "help": "开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。"
         }
       },
       "Fleet": {
@@ -5765,7 +5744,7 @@
           "value": "00:00",
           "storage": "task",
           "key": "start_time",
-          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
+          "help": "首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
           "name": "重试间隔（分钟）",
@@ -6262,6 +6241,18 @@
             "page": "方案B",
             "ui_line": 782
           }
+        },
+        "胖次方案B": {
+          "name": "捞满胖次转远征",
+          "type": "checkbox",
+          "value": false,
+          "storage": "legacy",
+          "key": "胖次方案B",
+          "source": {
+            "page": "功能控制台",
+            "ui_line": 137
+          },
+          "help": "开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。"
         }
       },
       "Fleet": {
@@ -9061,7 +9052,7 @@
           "value": "00:00",
           "storage": "task",
           "key": "start_time",
-          "help": "首次运行的计划时间。今日 500 船捞满或“捞到新船转远征”后，次日在这个时间再检查。"
+          "help": "首次运行的计划时间。今日 500 船捞满、胖次捞满或“捞到新船转远征”后，次日在这个时间再检查。"
         },
         "IntervalMinutes": {
           "name": "重试间隔（分钟）",
@@ -9558,6 +9549,18 @@
             "page": "方案C",
             "ui_line": 1110
           }
+        },
+        "胖次方案C": {
+          "name": "捞满胖次转远征",
+          "type": "checkbox",
+          "value": false,
+          "storage": "legacy",
+          "key": "胖次方案C",
+          "source": {
+            "page": "功能控制台",
+            "ui_line": 138
+          },
+          "help": "开启后检测右上角战利品计数；胖次未满时按本方案出征，捞满 50/50（或当前无战利品活动）后回港结束，次日计划时间再检查。"
         }
       },
       "Fleet": {

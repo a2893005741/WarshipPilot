@@ -20,12 +20,17 @@ class Automation:
     def __init__(self):
         self.scheduler, self.busy, self.result, self.due = False, False, {'status': 'idle'}, {}
         self.started = []
+        self.cancelled = []
 
     def control(self, action, task=''):
         self.scheduler = action == 'scheduler-start'
 
     def start(self, task):
         self.started.append(task)
+
+    def cancel_task(self, task):
+        self.cancelled.append(task)
+        self.due.pop(task, None)
 
 
 class Runtime:
@@ -133,6 +138,21 @@ class ProtocolTest(unittest.TestCase):
             self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'sortie_a'})['ok'])
             self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'sortie_b'})['ok'])
             self.assertEqual(self.runtime.automation.started, ['sortie_a', 'sortie_b'])
+
+    def test_disabling_task_via_config_patch_cancels_schedule_and_removes_from_overview(self):
+        with self.client.websocket_connect('/api/v1/ws') as ws:
+            self.login(ws)
+            self.assertTrue(self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_b.Scheduler.Enable', 'value': True},
+                {'path': 'sortie_b.Scheduler.NextRun', 'value': '2030-01-02 03:04:05'}]})['ok'])
+            overview = self.call(ws, 'overview.get', {'instance': INSTANCE})['result']
+            self.assertIn('sortie_b', [row['name'] for row in overview['tasks']])
+            self.assertTrue(self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_b.Scheduler.Enable', 'value': False}]})['ok'])
+            self.assertEqual(self.runtime.automation.cancelled, ['sortie_b'])
+            self.assertNotIn('sortie_b', self.runtime.automation.due)
+            overview2 = self.call(ws, 'overview.get', {'instance': INSTANCE})['result']
+            self.assertNotIn('sortie_b', [row['name'] for row in overview2['tasks']])
 
     def test_wrong_password_is_refused_and_rate_limited(self):
         with self.client.websocket_connect('/api/v1/ws') as ws:

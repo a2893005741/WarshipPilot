@@ -121,6 +121,47 @@ class PersistenceTest(unittest.TestCase):
         c.task_failed('expedition', 'boom')
         self.assertFalse(c.scheduler)
 
+    def test_cancel_task_clears_schedule_stops_active_run_and_stops_empty_scheduler(self):
+        configure(self.root, 'sortie', enabled=True)
+        c = Recording(self.runtime)
+        c.scheduler = True
+        c.due = {'expedition': '2030-01-01T00:00:00+00:00', 'sortie': '2030-01-01T01:00:00+00:00'}
+        c.failures['sortie'] = 2
+        c.save_due()
+        c.vm = object()
+        c.result.update(task='sortie', status='running')
+
+        save_task(self.root, 'sortie', TaskDraft(enabled=False))
+        c.cancel_task('sortie')
+        self.assertIsNone(c.vm)
+        self.assertEqual(c.result['status'], 'stopped')
+        self.assertNotIn('sortie', c.due)
+        self.assertNotIn('sortie', c.failures)
+        self.assertEqual(Config(self.root).section('Tasks')['sortie']['Scheduler']['NextRun'], '')
+        self.assertTrue(c.scheduler)
+
+        stopped = []
+        c.native = type('Run', (), {'stop': lambda self, msg: stopped.append(msg), 'paused': threading.Event()})()
+        c.result.update(task='expedition', status='running')
+        save_task(self.root, 'expedition', TaskDraft(enabled=False))
+        c.cancel_task('expedition')
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(c.due, {})
+        self.assertFalse(c.scheduler)
+        self.assertFalse(Config(self.root).section('Scheduler')['Enable'])
+
+    def test_disabling_task_while_finishing_prevents_rescheduling(self):
+        configure(self.root, 'expedition', enabled=True)
+        c = Recording(self.runtime)
+        c.result.update(task='expedition', settings={'enabled': True, 'interval_minutes': 30})
+        save_task(self.root, 'expedition', TaskDraft(enabled=False))
+        fake_run = type('FakeRun', (), {
+            'result': None, 'worker': None, 'page': '港区', 'inputs': 0, 'last_action': ''
+        })()
+        c.native = fake_run
+        c.native_done(fake_run, 'completed')
+        self.assertNotIn('expedition', c.due)
+
 
 class NextRunTest(unittest.TestCase):
     """Expeditions return when the earliest fleet away is back."""
