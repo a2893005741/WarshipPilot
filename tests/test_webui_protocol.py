@@ -139,6 +139,32 @@ class ProtocolTest(unittest.TestCase):
             self.assertTrue(self.call(ws, 'tasks.run', {'instance': INSTANCE, 'task': 'sortie_b'})['ok'])
             self.assertEqual(self.runtime.automation.started, ['sortie_a', 'sortie_b'])
 
+    def test_sortie_preset_patch_overrides_and_custom_restores_via_webui(self):
+        with self.client.websocket_connect('/api/v1/ws') as ws:
+            self.login(ws)
+            self.assertTrue(self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_a.Map.章', 'value': 7},
+                {'path': 'sortie_a.Map.图', 'value': 3},
+                {'path': 'sortie_a.Battle.一战夜战', 'value': False},
+            ]})['ok'])
+            preset_res = self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_a.Map.6-1炸鱼', 'value': True},
+            ]})['result']
+            a_vals = preset_res['values']['sortie_a']
+            self.assertFalse(a_vals['Map']['自定义'])
+            self.assertTrue(a_vals['Map']['6-1炸鱼'])
+            self.assertEqual((a_vals['Map']['章'], a_vals['Map']['图']), (5, 0))
+            self.assertEqual((a_vals['Battle']['一战罗盘'], a_vals['Battle']['第一点阵型'], a_vals['Battle']['一战夜战']), (3, 4, True))
+
+            restored_res = self.call(ws, 'config.patch', {'instance': INSTANCE, 'changes': [
+                {'path': 'sortie_a.Map.自定义', 'value': True},
+            ]})['result']
+            a_restored = restored_res['values']['sortie_a']
+            self.assertTrue(a_restored['Map']['自定义'])
+            self.assertFalse(a_restored['Map']['6-1炸鱼'])
+            self.assertEqual((a_restored['Map']['章'], a_restored['Map']['图']), (7, 3))
+            self.assertFalse(a_restored['Battle']['一战夜战'])
+
     def test_disabling_task_via_config_patch_cancels_schedule_and_removes_from_overview(self):
         with self.client.websocket_connect('/api/v1/ws') as ws:
             self.login(ws)

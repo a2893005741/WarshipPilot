@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from module.config.config import Config
+from module.config.sortie_presets import apply_sortie_preset
 
 
 @lru_cache(maxsize=1)
@@ -73,7 +74,14 @@ def save_field(root, path, value):
         else:
             settings = read_tasks(root)[task]
             if field['storage'] == 'legacy':
-                settings['legacy'][field['key']] = value
+                defaults = {
+                    item['key']: item['value']
+                    for fields in schema()['args'][task].values()
+                    for item in fields.values()
+                    if item['storage'] == 'legacy'
+                }
+                if not apply_sortie_preset(config, task, field['key'], value, settings['legacy'], defaults):
+                    settings['legacy'][field['key']] = value
             else:
                 settings[field['key']] = value
             save_task(root, task, TaskDraft.model_validate(settings))

@@ -99,9 +99,16 @@ export function TaskConfig() {
     }
   }, [instance, queue])
 
-  // 字段保存成功后用服务端回传的整份配置替换本地副本。
+  // 字段保存成功后用服务端回传的整份配置替换本地副本，并清掉被服务端联动改写的旧已保存草稿。
   useEffect(() => {
-    queue.onSaved = data => setConfig(data as Config)
+    queue.onSaved = data => {
+      const next = data as Config
+      setConfig(next)
+      queue.reconcile(path => {
+        const [taskName, groupName, argName] = path.split('.')
+        return taskName && groupName && argName ? next.values[taskName]?.[groupName]?.[argName] : undefined
+      })
+    }
     return () => { queue.onSaved = undefined }
   }, [queue])
 

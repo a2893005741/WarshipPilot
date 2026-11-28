@@ -122,6 +122,27 @@ export class EditQueue {
   /** 字段提交成功后收到的服务端配置。 */
   onSaved?: (data: unknown) => void
 
+  /**
+   * 当服务端响应联动修改了其他字段（例如预设切换或恢复自定义）时，
+   * 清掉与最新服务端值不一致的已保存草稿，避免 1.5s 展示期内遮挡真实值。
+   */
+  reconcile(resolve: (path: string) => Value | undefined) {
+    let changed = false
+    const edits = {...this.state.edits}
+    for (const [path, edit] of Object.entries(edits)) {
+      if (edit.status !== 'saved') continue
+      const serverValue = resolve(path)
+      if (serverValue !== undefined && serverValue !== edit.value && serverValue !== edit.payload) {
+        delete edits[path]
+        changed = true
+      }
+    }
+    if (changed) {
+      this.state = {...this.state, edits}
+      this.publish()
+    }
+  }
+
   /** 记录一次输入并尝试提交：payload 缺省等于 value；传入 error 时以错误态入队、不提交，等用户修正。 */
   change(path: string, value: Value, payload: Value = value, error?: string) {
     this.replace(path, {value, payload, sequence: ++this.sequence, status: error ? 'error' : 'queued', error})

@@ -218,4 +218,24 @@ describe('字段保存成功后回传服务端配置', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
     expect(onSaved).toHaveBeenCalledWith({values: {}})
   })
+
+  it('服务端联动改写其他字段时，立即清掉不一致的 saved 草稿，保留未提交项', async () => {
+    let online = true
+    const send = vi.fn().mockResolvedValue({values: {}})
+    const queue = new EditQueue('test', {ready: () => online, send}, storage())
+    queue.change('sortie_a.Map.章', 7, 7)
+    queue.change('sortie_a.Map.2-1胖次', true, true)
+    await queue.settled()
+    online = false
+    queue.change('sortie_a.Fleet.出征舰队', 2, 2)
+    queue.reconcile(path => {
+      if (path === 'sortie_a.Map.章') return 1
+      if (path === 'sortie_a.Map.2-1胖次') return true
+      if (path === 'sortie_a.Fleet.出征舰队') return 0
+      return undefined
+    })
+    expect(queue.getSnapshot().edits['sortie_a.Map.章']).toBeUndefined()
+    expect(queue.getSnapshot().edits['sortie_a.Map.2-1胖次']).toMatchObject({value: true, status: 'saved'})
+    expect(queue.getSnapshot().edits['sortie_a.Fleet.出征舰队']).toMatchObject({value: 2, status: 'queued'})
+  })
 })
