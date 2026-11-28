@@ -175,6 +175,7 @@ class TaskController:
         if value != self.result['page']:
             self.result['page'] = value
             self.page_time = time.monotonic()
+            self.clicks.clear()
             self.event('当前页面：' + value)
             if value == '继续远征确认':
                 self.result['collected'] += 1
@@ -307,6 +308,7 @@ class TaskController:
             if self.native:self.native.paused.clear()
             self.result['status'] = 'running'
             self.needs_frame = True
+            self.clicks.clear()
             self.page_time = time.monotonic()
             self.event('已恢复，重新读取当前画面')
         elif action == 'stop':
@@ -411,7 +413,8 @@ class TaskController:
             self.clicks[-1]=(stamp,key)
         else:
             if sum(k==key and stamp-t<60 for t,k in self.clicks)>=10:
-                raise RuntimeError('同一操作一分钟重复十次，已停止并保存现场')
+                page_name = self.result.get('page') or '未知'
+                raise RuntimeError(f'同一页面一分钟重复十次同一操作（{page_name}），已停止并保存现场')
             self.clicks.append((stamp,key))
         if name=='tap':self.runtime.adb.click(self.runtime.serial,*coordinates)
         else:self.runtime.adb.swipe(self.runtime.serial,*coordinates)

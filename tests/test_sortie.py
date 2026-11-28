@@ -433,5 +433,61 @@ class SortieReplayTest(unittest.TestCase):
         self.assertEqual(replay.machine.globals[identifier('挂远征原因')], ',脚本设置不战斗,转远征'.encode())
 
 
+class TaskControllerInputGuardTest(unittest.TestCase):
+    def _controller(self, root):
+        runtime = Runtime(root)
+        runtime.adb = SimpleNamespace(
+            ensure_input_ready=lambda *a: None,
+            click=lambda *a: None,
+            swipe=lambda *a: None,
+        )
+        runtime.frame = None
+        return TaskController(runtime)
+
+    def test_cross_page_retreat_loop_does_not_trigger_stuck_guard(self):
+        with TemporaryDirectory() as folder:
+            controller = self._controller(Path(folder))
+            now_t = [100.0]
+            with patch('module.runtime.controller.time.monotonic', side_effect=lambda: now_t[0]):
+                for _ in range(6):
+                    for page_name, coords in (
+                        ('出征-出征', (564, 639)),
+                        ('出征准备', (497, 546)),
+                        ('二选一A', (13, 359)),
+                        ('遭遇敌方舰队', (13, 359)),
+                        ('敌方阵型', (1000, 650)),
+                    ):
+                        now_t[0] += 1.5
+                        controller.page(page_name)
+                        now_t[0] += 0.3
+                        controller.input('tap', coords)
+            self.assertEqual(controller.result['inputs'], 30)
+
+    def test_same_page_repeated_tap_triggers_stuck_guard_with_page_name(self):
+        with TemporaryDirectory() as folder:
+            controller = self._controller(Path(folder))
+            now_t = [100.0]
+            with patch('module.runtime.controller.time.monotonic', side_effect=lambda: now_t[0]):
+                controller.page('遭遇敌方舰队')
+                for _ in range(10):
+                    now_t[0] += 1.0
+                    controller.input('tap', (13, 359))
+                now_t[0] += 1.0
+                with self.assertRaises(RuntimeError) as ctx:
+                    controller.input('tap', (13, 359))
+            self.assertIn('同一页面一分钟重复十次同一操作（遭遇敌方舰队）', str(ctx.exception))
+
+    def test_same_page_burst_taps_within_burst_window_do_not_trigger(self):
+        with TemporaryDirectory() as folder:
+            controller = self._controller(Path(folder))
+            now_t = [100.0]
+            with patch('module.runtime.controller.time.monotonic', side_effect=lambda: now_t[0]):
+                controller.page('战斗中')
+                for _ in range(15):
+                    now_t[0] += 0.1
+                    controller.input('tap', (500, 300))
+            self.assertEqual(controller.result['inputs'], 15)
+
+
 if __name__ == '__main__':
     unittest.main()
