@@ -2,12 +2,12 @@
  * @fileoverview 任务参数设置页面。
  */
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ListTree, PanelLeft, PanelRight, Play, RotateCcw, Search, Settings2, Terminal, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { Config } from '../api/types'
+import type { Config, Value } from '../api/types'
 import { useApp, useConnection } from '../app/context'
 import { htmlToPlainText } from '../app/htmlText'
 import { getLayout, subscribeLayout } from '../app/layout'
@@ -28,6 +28,8 @@ import { useInstanceOverview } from '../components/useInstanceOverview'
 import { editor, prepareValue } from '../config/editors'
 import { EditStatus } from '../components/EditStatus'
 import { AccountPanel } from '../components/AccountPanel'
+import { CollapsibleToggleGroupRow, PresetSelectRow } from '../warship/CompactConfigFields'
+import { buildGroupEntries, filterEntriesBySearch, findCompactOwner } from '../warship/compactFields'
 import { isFieldVisible } from './configVisibility'
 import { FleetInfoPage } from './FleetInfoPage'
 
@@ -83,6 +85,9 @@ export function TaskConfig() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmRun, setConfirmRun] = useState(false)
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
+  const [batchBusyId, setBatchBusyId] = useState<string | null>(null)
+  useEffect(() => { setExpandedGroups({}) }, [task])
 
   const queue = editor(`config:${instance}`)
   const {edits, storageError} = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot)
@@ -154,6 +159,25 @@ export function TaskConfig() {
     }
   }
 
+  async function applyBatchChanges(entryId: string, changes: Array<{ path: string; value: Value }>) {
+    if (!changes.length) return
+    setBatchBusyId(entryId)
+    try {
+      await queue.settled()
+      const next = await api.request('config.patch', {instance, changes})
+      setConfig(next)
+      queue.reconcile(path => {
+        const [taskName, groupName, argName] = path.split('.')
+        return taskName && groupName && argName ? next.values[taskName]?.[groupName]?.[argName] : undefined
+      })
+      setError('')
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBatchBusyId(null)
+    }
+  }
+
   // WarshipPilot: a task may word a shared group's field differently (e.g.
   // Scheduler.IntervalMinutes), so prefer translations.TaskArgs[task] first.
   const scopedText = (key: string) => {
@@ -162,14 +186,19 @@ export function TaskConfig() {
     return typeof value === 'string' ? value : t(key)
   }
   const groups = schema?.args[task]
-  const visibleGroups = Object.entries(groups ?? {}).map(([group, fields]) => {
-    const visible = Object.entries(fields).filter(([arg, field]) => {
+  const baseGroups = Object.entries(groups ?? {}).map(([group, fields]) => {
+    const visibleFields = Object.entries(fields).filter(([arg, field]) => {
       const edit = edits[`${task}.${group}.${arg}`]
       const value = edit?.status === 'saved' ? edit.value : config?.values[task]?.[group]?.[arg] ?? field.value
-      return isFieldVisible(arg, field, value) && `${scopedText(`${group}.${arg}.name`)} ${group}.${arg}`.toLowerCase().includes(search.toLowerCase())
+      return isFieldVisible(arg, field, value)
     })
-    return {group, visible}
-  }).filter(({visible}) => visible.length)
+    return {group, entries: buildGroupEntries(task, group, visibleFields)}
+  })
+  const visibleGroups = baseGroups
+    .map(({group, entries}) => ({group, visible: filterEntriesBySearch(entries, group, search, scopedText)}))
+    .filter(({visible}) => visible.length)
+  const baseGroupsRef = useRef(baseGroups)
+  baseGroupsRef.current = baseGroups
 
   // 关卡候选跟随本任务当前（含未保存）选择的活动目录。
   const eventEdit = edits[`${task}.Campaign.Event`]
@@ -191,10 +220,14 @@ export function TaskConfig() {
       if (!path || !path.startsWith(`${task}.`)) return
       if (find) window.clearInterval(find)
       let attempts = 0
-      // 卡片命中给两段路径（任务.分组），配置项命中给三段；据此选 DOM id 与滚动方式。
+      // 卡片命中给两段路径（任务.分组），配置项命中给三段；聚合项先展开再定位到目标控件。
       const segments = path.split('.')
       const isCard = segments.length <= 2
-      const elementId = isCard ? `group-${segments[1]}` : path
+      const owner = isCard ? undefined : findCompactOwner(baseGroupsRef.current, task, path)
+      if (owner?.kind === 'toggle-group') {
+        setExpandedGroups(prev => (prev[owner.entryId] ? prev : {...prev, [owner.entryId]: true}))
+      }
+      const elementId = isCard ? `group-${segments[1]}` : (owner?.elementId ?? path)
       find = window.setInterval(() => {
         const field = document.getElementById(elementId)
         attempts += 1
@@ -202,10 +235,10 @@ export function TaskConfig() {
           window.clearInterval(find)
           find = undefined
           clearSearchTarget()
-          const row = field.closest('.field-row') ?? field
-          row.scrollIntoView({block: isCard ? 'start' : 'center'})
-          row.classList.add('is-search-target')
-          window.setTimeout(() => row.classList.remove('is-search-target'), 3000)
+          const target = field.classList.contains('compact-chip') ? field : (field.closest('.field-row') ?? field)
+          target.scrollIntoView({block: isCard ? 'start' : 'center'})
+          target.classList.add('is-search-target')
+          window.setTimeout(() => target.classList.remove('is-search-target'), 3000)
         } else if (attempts > 20) {
           // 等不到字段（被隐藏或该任务下没有这一项）就放弃，不再重试。
           window.clearInterval(find)
@@ -243,7 +276,42 @@ export function TaskConfig() {
           <h2 data-text={scopedText(`${group}._info.name`)}>{scopedText(`${group}._info.name`)}</h2>
         </div>
       </div>
-      {visible.map(([arg, definition]) => {
+      {visible.map(({entry, matchedArgs, autoExpand}) => {
+        if (entry.kind === 'preset-select') {
+          return (
+            <PresetSelectRow
+              key={entry.id}
+              task={task}
+              group={group}
+              entry={entry}
+              edits={edits}
+              configValues={config.values}
+              scopedText={scopedText}
+              onSelect={nextArg => queue.change(`${task}.${group}.${nextArg}`, true)}
+            />
+          )
+        }
+        if (entry.kind === 'toggle-group') {
+          return (
+            <CollapsibleToggleGroupRow
+              key={entry.id}
+              task={task}
+              group={group}
+              entry={entry}
+              edits={edits}
+              configValues={config.values}
+              expanded={Boolean(expandedGroups[entry.id] || autoExpand)}
+              matchedArgs={matchedArgs}
+              batchBusy={batchBusyId === entry.id}
+              connectionReady={connection === 'ready'}
+              scopedText={scopedText}
+              onToggleExpand={() => setExpandedGroups(prev => ({...prev, [entry.id]: !prev[entry.id]}))}
+              onToggleItem={(arg, nextValue) => queue.change(`${task}.${group}.${arg}`, nextValue)}
+              onBatchChange={changes => void applyBatchChanges(entry.id, changes)}
+            />
+          )
+        }
+        const {arg, definition} = entry
         const path = `${task}.${group}.${arg}`
         const field = {...definition, option: config.options?.[path] ?? definition.option}
         const edit = edits[path]

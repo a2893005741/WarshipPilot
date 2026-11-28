@@ -80,13 +80,52 @@ test('小屏页面不横向溢出，参数可保存并重新读取', async ({pag
   await expect(interval).toHaveValue('37')
   for (const width of [320, 390, 768, 950]) {
     await page.setViewportSize({width, height: 844})
-    for (const path of ['/overview', '/task/expedition', '/task/sortie', '/device', '/tools/capture', '/tools/rules', '/tools/samples', '/tools/import']) {
+    for (const path of ['/overview', '/task/expedition', '/task/general', '/task/sortie', '/task/decisive', '/device', '/tools/capture', '/tools/rules', '/tools/samples', '/tools/import']) {
       await page.goto(`/#${base}${path}`)
       await expect(page.locator(path === '/overview' ? '.instance-page-grid' : path.startsWith('/task/') ? '.task-config-modern' : '.warship-page')).toBeVisible()
       await expect(page.locator('[data-slot="loading"]')).toHaveCount(0)
       expect(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${width}px ${path}`).toBe(true)
     }
   }
+})
+
+test('出征预设下拉选择后立即应用，通用多选区默认折叠并支持批量操作', async ({page}) => {
+  const base = new URL(page.url()).hash.slice(1).replace(/\/overview$/, '')
+  await page.goto(`/#${base}/task/sortie`)
+  const presetTrigger = page.getByRole('combobox', {name: '出征预设', exact: true})
+  await expect(presetTrigger).toBeVisible()
+  await presetTrigger.click()
+  await page.getByRole('option', {name: '2-1胖次', exact: true}).click()
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/config?task=sortie', {headers: {Authorization: 'Bearer mobile-e2e'}})
+    const values = (await response.json()).values
+    return [values.Map['2-1胖次C'], values.Map.章C, values.Battle.一战罗盘C]
+  }).toEqual([true, 1, 2])
+
+  await presetTrigger.click()
+  await page.getByRole('option', {name: '自定义', exact: true}).click()
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/config?task=sortie', {headers: {Authorization: 'Bearer mobile-e2e'}})
+    return (await response.json()).values.Map.自定义C
+  }).toBe(true)
+
+  await page.goto(`/#${base}/task/general`)
+  const dropSection = page.locator('[id="compact:general.Drop.ships"]')
+  await expect(dropSection).toBeVisible()
+  await expect(dropSection.getByRole('checkbox', {name: '捞U1206', exact: true})).toHaveCount(0)
+  await dropSection.getByRole('button', {name: '展开选择', exact: true}).click()
+  const u1206 = dropSection.getByRole('checkbox', {name: '捞U1206', exact: true})
+  await expect(u1206).toBeVisible()
+  await u1206.click()
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/config?task=general', {headers: {Authorization: 'Bearer mobile-e2e'}})
+    return (await response.json()).values.Drop.捞U1206
+  }).toBe(true)
+  await dropSection.getByRole('button', {name: '清空', exact: true}).click()
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/config?task=general', {headers: {Authorization: 'Bearer mobile-e2e'}})
+    return (await response.json()).values.Drop.捞U1206
+  }).toBe(false)
 })
 
 test('桌面显示侧栏及双列总览', async ({page}) => {
