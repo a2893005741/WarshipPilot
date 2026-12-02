@@ -213,3 +213,17 @@ class MuMu12AliasTest(unittest.TestCase):
         r.open_emulator.assert_called_once_with(TARGET)
         self.assertEqual((r.serial, r.config['serial']), (TARGET, TARGET))
         r.save_config.assert_called_once_with()
+
+    def test_non_mumu12_serial_runs_nemu_ipc_over_adb(self):
+        r = Runtime.__new__(Runtime)
+        r.adb = Mock(spec=Adb, path='adb.exe')
+        r.config = {'screenshot_method': 'nemu_ipc', 'control_method': 'nemu_ipc', 'mumu_path': ''}
+        r.emulator, r.store = None, Mock()
+        with patch('module.device.device.Device') as device:
+            r.open_emulator('emulator-5556')
+        config = device.call_args.args[0]
+        self.assertEqual((config.Emulator_ScreenshotMethod, config.Emulator_ControlMethod), ('ADB', 'ADB'))
+        self.assertEqual(r.config['screenshot_method'], 'nemu_ipc')  # saved setting untouched
+        with patch('module.device.device.Device') as device:
+            r.open_emulator(TARGET)
+        self.assertEqual(device.call_args.args[0].Emulator_ScreenshotMethod, 'nemu_ipc')

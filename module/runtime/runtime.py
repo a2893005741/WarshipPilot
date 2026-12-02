@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from module.base.nemu_ipc import NemuIpcImpl
 from module.device.adb_client import Adb, find_adb, mumu12_alias_port
 from module.version import VERSION
 from module.logger import Store, atomic_json, now
@@ -605,10 +606,17 @@ class Runtime:
         from module.device.connection import DeviceConfig
         from module.device.device import Device
         self.close_emulator()
+        screenshot, control = self.config['screenshot_method'], self.config['control_method']
+        if 'nemu_ipc' in (screenshot, control) and NemuIpcImpl.serial_to_id(serial) is None:
+            # nemu_ipc only addresses MuMu12 by its 16xxx port; keep running over ADB
+            # instead of failing every frame. The saved setting is left unchanged.
+            screenshot = 'ADB' if screenshot == 'nemu_ipc' else screenshot
+            control = 'ADB' if control == 'nemu_ipc' else control
+            self.store.event(f'{serial} 不是 MuMu12 的 127.0.0.1:16xxx 地址，nemu_ipc 本次改用 ADB', 'warning')
         try:
             self.emulator = Device(DeviceConfig(
-                Emulator_Serial=serial, Emulator_ScreenshotMethod=self.config['screenshot_method'],
-                Emulator_ControlMethod=self.config['control_method'], EmulatorInfo_path=self.config['mumu_path'],
+                Emulator_Serial=serial, Emulator_ScreenshotMethod=screenshot,
+                Emulator_ControlMethod=control, EmulatorInfo_path=self.config['mumu_path'],
                 AdbExecutable=self.adb.path if self.adb else ''))
             self.emulator_error = ''
         except Exception as exc:

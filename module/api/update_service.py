@@ -128,9 +128,24 @@ class Updater:
             self.status.update(state='restarting', progress='')
         self.shutdown()
 
-    def start_auto_check(self, stop_event, interval=6 * 3600):
+    def auto_update(self):
+        """One unattended round: check, then install once the current task ends (AutoUpdate on)."""
+        if not self.config.deploy()['Update']['AutoCheck']:
+            return
+        state = self.check()
+        if state['state'] != 'available' or not self.config.deploy()['Git']['AutoUpdate']:
+            return
+        try:
+            self.install()
+        except ValueError as exc:
+            with self.lock:
+                self.status.update(error=str(exc)[:700])
+            self.event(f'发现新版本，但无法自动安装：{exc}', 'warning')
+        except Exception as exc:  # A failed install must not stop later checks.
+            self.event(f'自动更新失败：{exc}', 'warning')
+
+    def start_auto_check(self, stop_event, interval=3600):
         def loop():
             while not stop_event.wait(15 if not self.status['checked'] else interval):
-                if self.config.deploy()['Update']['AutoCheck']:
-                    self.check()
+                self.auto_update()
         threading.Thread(target=loop, name='update-check', daemon=True).start()

@@ -126,5 +126,22 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.quiesced,[False])
         self.assertEqual(self.u.state()['state'],'error')
 
+    def test_auto_update_installs_new_version_without_click(self):
+        self.push('new')
+        with patch.object(self.u,'install') as install:
+            self.u.auto_update()
+        install.assert_called_once_with()
+
+    def test_auto_update_respects_switches_and_current_version(self):
+        with patch.object(self.u,'install') as install:
+            self.u.auto_update()  # already current
+            self.push('new')
+            for section,key in (('Git','AutoUpdate'),('Update','AutoCheck')):
+                deployment=Config(self.live).deploy()
+                deployment[section][key]=False
+                Config(self.live).save_deploy(deployment)
+                self.u.auto_update()
+        install.assert_not_called()
+
 if __name__=='__main__':
     unittest.main()

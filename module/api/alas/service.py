@@ -178,7 +178,7 @@ class WarshipService:
         ('Git', '源码更新', [('Git.Repository', 'input', '更新源', '可填镜像地址；留空使用 origin。'),
                             ('Git.Branch', 'input', '分支', '默认 main。'),
                             ('Git.AutoUpdate', 'checkbox', '允许更新', '关闭后不安装新版本。')]),
-        ('Update', '检查更新', [('Update.AutoCheck', 'checkbox', '自动检查', '每 6 小时检查一次更新源。')]),
+        ('Update', '检查更新', [('Update.AutoCheck', 'checkbox', '自动检查', '每小时检查一次更新源；允许更新时，等当前任务结束后自动安装并重启。')]),
     ]
 
     def settings(self):
