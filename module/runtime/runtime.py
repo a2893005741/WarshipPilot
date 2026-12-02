@@ -201,12 +201,22 @@ class Runtime:
     def _configured_serial(self):
         serial = self.config.get('serial', '')
         if not serial.strip():
-            raise ValueError('请在「设备设置」填写模拟器 Serial，例如 127.0.0.1:16416')
+            return self._detect_serial()
         # Devices chosen from discovery may include USB serials. They are
         # passed as a single argument, never parsed as a network address.
         if not serial.startswith('127.0.0.1:'):
             return serial
         return self._parse_serial(serial)
+
+    def _detect_serial(self):
+        """Serial left blank: use the only online instance with the game installed."""
+        found = self.adb.game_instances()
+        if len(found) == 1:
+            self.store.event(f'Serial 未填写，自动选择唯一装有舰R的实例 {found[0]}')
+            return found[0]
+        if not found:
+            raise ValueError('没有找到装有战舰少女R的在线实例，请确认模拟器已启动并开启 ADB 调试')
+        raise ValueError(f'找到多个装有舰R的实例：{"、".join(found)}，请在「设备设置」选择一个')
 
     def _check_device_change(self):
         if self.automation.busy or self.benchmark['running'] or self.automation.update_pending:
@@ -334,8 +344,8 @@ class Runtime:
                 self.next_connect = time.monotonic() + 15
 
     def set_serial(self, serial):
-        """Save the emulator serial and reconnect to it."""
-        serial = self._parse_serial(serial)
+        """Save the emulator serial and reconnect to it; blank means auto-detect."""
+        serial = self._parse_serial(serial) if serial.strip() else ''
         with self.io_lock, self.lock:
             if self.automation.busy:
                 raise ValueError('请先停止当前任务')
@@ -347,7 +357,8 @@ class Runtime:
             self.auto_connect_enabled = True
             self.next_connect = 0
             self.connect_error = ''
-        self.store.event(f'模拟器 Serial 已设为 {serial}，正在连接')
+        self.store.event(f'模拟器 Serial 已设为 {serial}，正在连接' if serial else
+                         '模拟器 Serial 已清空，正在自动查找装有舰R的实例')
         self.wake.set()
         return {'serial': serial}
 

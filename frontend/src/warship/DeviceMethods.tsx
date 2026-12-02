@@ -82,9 +82,9 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
 
   return <>
     <Group title="截图与控制方式" action={<span className={"warship-status " + (device.ready ? "ok" : "bad")}>{status}</span>}>
-      <Row label="模拟器 Serial" help={connected ? `已连接 ${serial}` : connectError || "启动时自动连接，只连这个地址；MuMu12 多开：16384、16416、16448…"}>
+      <Row label="模拟器 Serial" help={connected ? `已连接 ${serial}` : connectError || "启动时自动连接这个地址；留空则自动选择唯一装有舰R的实例。MuMu12 多开：16384、16416、16448…"}>
         <div className="warship-inline">
-          <Input value={serialInput} onChange={(e) => setSerialInput(e.target.value)} placeholder="127.0.0.1:16416" />
+          <Input value={serialInput} onChange={(e) => setSerialInput(e.target.value)} placeholder="留空自动选择，或填 127.0.0.1:16416" />
           <button className="button primary" onClick={() => api("serial", { serial: serialInput }).then(onChanged).catch((e) => onError(e.message))}>
             <Link size={16} />保存并连接
           </button>

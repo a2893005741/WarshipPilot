@@ -227,3 +227,39 @@ class MuMu12AliasTest(unittest.TestCase):
         with patch('module.device.device.Device') as device:
             r.open_emulator(TARGET)
         self.assertEqual(device.call_args.args[0].Emulator_ScreenshotMethod, 'nemu_ipc')
+
+
+class SerialAutoDetectTest(unittest.TestCase):
+    """Blank Serial: connect only the single online instance with the game."""
+
+    def _adb(self, items, boot_ids):
+        adb = Adb('adb.exe')
+        adb.connect = Mock(return_value='connected')
+        adb.discover = Mock(return_value=[{'serial': s, 'state': st, 'game_installed': g} for s, st, g in items])
+        adb.boot_id = Mock(side_effect=lambda s: boot_ids[s])
+        return adb
+
+    def test_aliases_of_one_instance_collapse_to_16xxx(self):
+        adb = self._adb([('emulator-5554', 'device', False), ('emulator-5556', 'device', True),
+                         (TARGET, 'device', True)], {'emulator-5556': 'b', TARGET: 'b'})
+        with patch('module.device.adb_client._listening', side_effect=lambda p: p == 16416):
+            self.assertEqual(adb.game_instances(), [TARGET])
+        adb.connect.assert_called_once_with(TARGET)
+        adb.boot_id.assert_has_calls([call('emulator-5556'), call(TARGET)])
+
+    def test_runtime_picks_only_single_instance(self):
+        r = Runtime.__new__(Runtime)
+        r.adb, r.store = Mock(spec=Adb), Mock()
+        r.config = {'serial': ''}
+        r.adb.game_instances.return_value = [TARGET]
+        self.assertEqual(r._configured_serial(), TARGET)
+        r.adb.game_instances.return_value = []
+        with self.assertRaisesRegex(ValueError, '没有找到'):
+            r._configured_serial()
+        r.adb.game_instances.return_value = [TARGET, '127.0.0.1:16384']
+        with self.assertRaisesRegex(ValueError, '多个'):
+            r._configured_serial()
+        r.config['serial'] = '127.0.0.1:16384'
+        r.adb.game_instances.reset_mock()
+        self.assertEqual(r._configured_serial(), '127.0.0.1:16384')
+        r.adb.game_instances.assert_not_called()

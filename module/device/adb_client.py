@@ -48,6 +48,13 @@ def _listening(port: int) -> bool:
         return False
 
 
+def mumu12_listening_ports() -> list[int]:
+    ports = [MUMU12_FIRST_PORT + MUMU12_PORT_STEP * i for i in range(MUMU12_INSTANCES)]
+    # Closed loopback ports take ~2 s to refuse on Windows; probe in parallel.
+    with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+        return [p for p, ok in zip(ports, pool.map(_listening, ports)) if ok]
+
+
 def find_adb(root: Path) -> str:
     candidates = [str(root / ".venv" / "adb" / "adb.exe"), str(root / "adb" / "adb.exe"), os.getenv("WARSHIPPILOT_ADB", ""),
                   r"D:\MuMu\MuMuPlayer\nx_main\adb.exe", r"C:\adb\adb.exe", shutil.which("adb")]
@@ -142,13 +149,10 @@ class Adb:
         port = mumu12_alias_port(serial)
         if port is None:
             return None
-        ports = [MUMU12_FIRST_PORT + MUMU12_PORT_STEP * i for i in range(MUMU12_INSTANCES)]
+        listening = mumu12_listening_ports()
         if port != 7555:  # emulator-5554+2N is usually instance N; try it first.
             guess = MUMU12_FIRST_PORT + MUMU12_PORT_STEP * ((port - 5555) // 2)
-            ports.sort(key=lambda p: p != guess)
-        # Closed loopback ports take ~2 s to refuse on Windows; probe in parallel.
-        with ThreadPoolExecutor(max_workers=len(ports)) as pool:
-            listening = [p for p, ok in zip(ports, pool.map(_listening, ports)) if ok]
+            listening.sort(key=lambda p: p != guess)
         if not listening:
             return None
         identity = self.boot_id(serial)
@@ -163,6 +167,28 @@ class Adb:
             except (RuntimeError, subprocess.TimeoutExpired):
                 continue
         return None
+
+    def game_instances(self) -> list[str]:
+        """One online serial per emulator instance with the game installed.
+
+        Listening MuMu12 ports are connected first so their 16xxx address is
+        listed; aliases of one instance (same boot_id) collapse to it.
+        """
+        for port in mumu12_listening_ports():
+            try:
+                self.connect(f"127.0.0.1:{port}")
+            except (RuntimeError, subprocess.TimeoutExpired):
+                pass
+        groups = {}
+        for item in self.discover():
+            if item["state"] != "device" or not item["game_installed"]:
+                continue
+            try:
+                identity = self.boot_id(item["serial"]) or item["serial"]
+            except (RuntimeError, subprocess.TimeoutExpired):
+                identity = item["serial"]
+            groups.setdefault(identity, []).append(item["serial"])
+        return [min(serials, key=lambda s: mumu12_alias_port(s) is not None) for serials in groups.values()]
 
     def restart_service(self):
         """Restart the shared server addressed by this ADB client."""

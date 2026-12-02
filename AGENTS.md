@@ -62,7 +62,7 @@
 ## 设备
 
 - `module/device` 是从 AzurPilot 移植的截图与控制方式。默认截图 `nemu_ipc`、控制 `ADB`，这两项已实机验证；另支持 ADB_nc、DroidCast、uiautomator2、scrcpy、MaaTouch、minitouch。
-- 只连接配置里明确指定的舰R Serial，不切换其他游戏实例。设备离线时先重连目标端口，确认 ADB 服务异常后才重启服务，两次自动重启至少间隔 `ADB_RESTART_COOLDOWN`（120 秒）。
+- 只连接配置里指定的舰R Serial，不切换其他游戏实例；Serial 留空时只自动选择唯一一个装有舰R的在线实例（同一实例的多个地址按 boot_id 合并），有多个时要求用户选择。设备离线时先重连目标端口，确认 ADB 服务异常后才重启服务，两次自动重启至少间隔 `ADB_RESTART_COOLDOWN`（120 秒）。
 
 ## WebUI 与接口
 
