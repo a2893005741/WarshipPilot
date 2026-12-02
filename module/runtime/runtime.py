@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from module.device.adb_client import Adb, find_adb
+from module.device.adb_client import Adb, find_adb, mumu12_alias_port
 from module.version import VERSION
 from module.logger import Store, atomic_json, now
 from module.config.config import Config
@@ -147,7 +147,21 @@ class Runtime:
             self._require_online(serial, self.adb.device_state(serial))
             return self._select(serial)
 
+    def _mumu12_redirect(self, serial):
+        """Use the 127.0.0.1:16xxx address when `serial` is a MuMu12 alias (AzurPilot redirects 7555 the same way)."""
+        if mumu12_alias_port(serial) is None:
+            return serial
+        try:
+            target = self.adb.mumu12_serial(serial)
+        except (RuntimeError, subprocess.TimeoutExpired, OSError):
+            target = None
+        if target and target != serial:
+            self.store.event(f'{serial} 是 MuMu12 实例的兼容地址，改用 {target}')
+            return target
+        return serial
+
     def _select(self, serial):
+        serial = self._mumu12_redirect(serial)
         profile = self.adb.profile(serial)
         self.open_emulator(serial)
         with self.lock:

@@ -4,8 +4,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -15,6 +17,35 @@ from module.base.nemu_ipc import NemuIpcImpl
 
 GAME_PACKAGE = "com.huanmeng.zhanjian2"
 OLD_PACKAGE = "com.mcmpnknkmcmlmkno.shipwarrliverfree"
+
+
+MUMU12_FIRST_PORT, MUMU12_PORT_STEP, MUMU12_INSTANCES = 16384, 32, 32
+
+
+def mumu12_alias_port(serial: str) -> int | None:
+    """ADB port of a serial MuMu12 may also expose an instance under, else None.
+
+    Besides 127.0.0.1:16384+32*N, MuMu12 instances can appear as
+    emulator-5554+2N / 127.0.0.1:5555+2N (ADB's local emulator scan) or the
+    legacy 127.0.0.1:7555. nemu_ipc and the MuMu checks need the 16xxx address.
+    """
+    match = re.fullmatch(r"emulator-([0-9]+)", serial)
+    if match:
+        port = int(match[1]) + 1
+    else:
+        match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", serial)
+        port = int(match[1]) if match else 0
+    if port == 7555 or 5555 <= port <= 5555 + 2 * MUMU12_INSTANCES:
+        return port
+    return None
+
+
+def _listening(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
 
 
 def find_adb(root: Path) -> str:
@@ -98,6 +129,40 @@ class Adb:
             self.connect(serial)
         else:
             self.run("-s", serial, "reconnect")
+
+    def boot_id(self, serial: str) -> str:
+        return self.shell(serial, "cat", "/proc/sys/kernel/random/boot_id")
+
+    def mumu12_serial(self, serial: str) -> str | None:
+        """The 127.0.0.1:16xxx address of the same MuMu12 instance as `serial`, if any.
+
+        Candidates are verified by boot_id, so another emulator (LDPlayer also
+        uses emulator-55xx) or another MuMu instance is never picked.
+        """
+        port = mumu12_alias_port(serial)
+        if port is None:
+            return None
+        ports = [MUMU12_FIRST_PORT + MUMU12_PORT_STEP * i for i in range(MUMU12_INSTANCES)]
+        if port != 7555:  # emulator-5554+2N is usually instance N; try it first.
+            guess = MUMU12_FIRST_PORT + MUMU12_PORT_STEP * ((port - 5555) // 2)
+            ports.sort(key=lambda p: p != guess)
+        # Closed loopback ports take ~2 s to refuse on Windows; probe in parallel.
+        with ThreadPoolExecutor(max_workers=len(ports)) as pool:
+            listening = [p for p, ok in zip(ports, pool.map(_listening, ports)) if ok]
+        if not listening:
+            return None
+        identity = self.boot_id(serial)
+        if not identity:
+            return None
+        for p in listening:
+            candidate = f"127.0.0.1:{p}"
+            try:
+                self.connect(candidate)
+                if self.device_state(candidate) == "device" and self.boot_id(candidate) == identity:
+                    return candidate
+            except (RuntimeError, subprocess.TimeoutExpired):
+                continue
+        return None
 
     def restart_service(self):
         """Restart the shared server addressed by this ADB client."""

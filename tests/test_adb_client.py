@@ -8,7 +8,7 @@ from unittest.mock import Mock, call, patch
 from starlette.testclient import TestClient
 
 from module.api.app import create_app
-from module.device.adb_client import Adb
+from module.device.adb_client import Adb, mumu12_alias_port
 from module.runtime.runtime import Runtime
 
 
@@ -163,3 +163,53 @@ class RuntimeRecoveryTest(unittest.TestCase):
             r.restart_adb()
         self.assertEqual((r.serial, r.status, r.config['serial']), ('', 'idle', TARGET))
         self.assertIn('未在线', r.connect_error)
+
+
+class MuMu12AliasTest(unittest.TestCase):
+    """emulator-55xx is MuMu12's ADB-scan alias; nemu_ipc needs 127.0.0.1:16xxx."""
+
+    def test_alias_ports(self):
+        self.assertEqual(mumu12_alias_port('emulator-5556'), 5557)
+        self.assertEqual(mumu12_alias_port('127.0.0.1:5555'), 5555)
+        self.assertEqual(mumu12_alias_port('127.0.0.1:7555'), 7555)
+        for serial in (TARGET, '127.0.0.1:62001', 'R5CT123ABC'):
+            self.assertIsNone(mumu12_alias_port(serial))
+
+    def _adb(self, boot_ids):
+        adb = Adb('adb.exe')
+        adb.connect = Mock(return_value='connected')
+        adb.device_state = Mock(return_value='device')
+        adb.boot_id = Mock(side_effect=lambda s: boot_ids[s])
+        return adb
+
+    def test_alias_maps_to_instance_with_same_boot_id(self):
+        adb = self._adb({'emulator-5556': 'b', '127.0.0.1:16384': 'a', TARGET: 'b'})
+        with patch('module.device.adb_client._listening', side_effect=lambda p: p in (16384, 16416)):
+            self.assertEqual(adb.mumu12_serial('emulator-5556'), TARGET)
+        # emulator-5556 is guessed as instance 1 first, so instance 0 is never connected.
+        adb.connect.assert_called_once_with(TARGET)
+
+    def test_other_emulator_is_not_redirected(self):
+        adb = self._adb({'emulator-5556': 'ld', '127.0.0.1:16384': 'a'})
+        with patch('module.device.adb_client._listening', side_effect=lambda p: p == 16384):
+            self.assertIsNone(adb.mumu12_serial('emulator-5556'))
+        adb.boot_id = Mock()
+        with patch('module.device.adb_client._listening', return_value=False):
+            self.assertIsNone(adb.mumu12_serial('emulator-5556'))
+        adb.boot_id.assert_not_called()
+
+    def test_runtime_selects_and_saves_redirected_serial(self):
+        r = Runtime.__new__(Runtime)
+        r.adb = Mock(spec=Adb)
+        r.adb.mumu12_serial.return_value = TARGET
+        r.adb.profile.return_value = {'version': '5.6.1'}
+        r.lock = threading.RLock()
+        r.config = {'serial': 'emulator-5556', 'screenshot_method': 'nemu_ipc', 'control_method': 'ADB'}
+        r.recent_frames, r.emulator_error = {}, ''
+        r.store, r.open_emulator, r.save_config = Mock(), Mock(), Mock()
+        r.wake = threading.Event()
+        r._select('emulator-5556')
+        r.adb.profile.assert_called_once_with(TARGET)
+        r.open_emulator.assert_called_once_with(TARGET)
+        self.assertEqual((r.serial, r.config['serial']), (TARGET, TARGET))
+        r.save_config.assert_called_once_with()

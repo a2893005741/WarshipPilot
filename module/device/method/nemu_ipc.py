@@ -560,7 +560,8 @@ class NemuIpc(Connection):
         """Initialise the MuMu IPC implementation for this serial (AzurPilot NemuIpc.nemu_ipc)."""
         index = NemuIpcImpl.serial_to_id(self.serial)
         if index is None:
-            raise RequestHumanTakeover(f'{self.serial} 不是 MuMu12 实例地址，不能使用 nemu_ipc')
+            raise RequestHumanTakeover(f'{self.serial} 不是 MuMu12 实例地址，不能使用 nemu_ipc；'
+                                       '请在设备设置把 Serial 填为 127.0.0.1:16xxx，或改用其他截图方式')
         errors = []
         for folder in find_mumu_folders(self.config.EmulatorInfo_path):
             try:
