@@ -124,7 +124,7 @@
     "sha256": "e76b8fa2a535bb062cd238229af766c2a56e27abeee1101f8be7c2acc705d48b",
     "component": "NemuIpcImpl + NemuIpc",
     "destination": "module/device/method/nemu_ipc.py",
-    "changes": "NemuIpcImpl 原样；NemuIpc 由继承 Platform 改为继承 Connection，MuMu 目录改由配置/环境变量/常见位置/注册表查找"
+    "changes": "NemuIpcImpl 原样；NemuIpc 由继承 Platform 改为继承 Connection，MuMu 目录改由配置/环境变量/常见位置/注册表查找；对 MuMu 12 横屏游戏与竖屏触摸面板按实测方向转换 IPC 手势坐标"
   },
   {
     "source": "H:\\ALAS\\AzurPilot\\module\\device\\method\\pool.py",

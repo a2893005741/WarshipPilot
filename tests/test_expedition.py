@@ -81,7 +81,8 @@ class FramesTest(unittest.TestCase):
 
 
 class FlowTest(unittest.TestCase):
-    def game(self, start='home+', landing='演习', transitions=None):
+    @staticmethod
+    def game(start='home+', landing='演习', transitions=None):
         screens = {'home+': home(True), 'home': home(False), '演习': frame_for('出征-演习'),
                    'list2': expedition_list([387, 280]), 'list1': expedition_list([280]),
                    'list0': expedition_list(), 'result': frame_for('战斗结果'), 'dialog': dialog(),
