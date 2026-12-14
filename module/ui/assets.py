@@ -37,5 +37,10 @@ TAB_EXPEDITION = Button('远征标签', 510, 427, '收远征 on 出征-出征/�
 TAB_CAMPAIGN = Button('战役标签', 513, 553, '打战役 on 出征-出征/出征-远征')
 TAB_DECISIVE = Button('决战标签', 510, 680, 'derived: tab label centre, verified on nav-sortie-after.png')
 
+# Game 5.6.1: the 习 strokes moved inside the selected exercise tab.
+# Matched on the same live header by both native navigation and the Lua adapter.
+EXERCISE_TITLE_561 = ('522|311|FFFFFE-555555,522|319|FFFFFE-555555,507|316|FFFFFE-555555,'
+                      '510|307|FFFFFE-555555,518|304|E48410')
+
 # Result screens (战斗结果 also covers the expedition result screen)
 CONTINUE = Button('点击继续', 270, 10, '现在画面 default handling of 战斗结果/远征完成')

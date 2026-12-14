@@ -5,7 +5,7 @@ import unittest
 from module.ui import assets
 from module.ui.navigation import UI, GameStuckError, UnknownPageError
 from module.vision.color import to_screen
-from tests.synthetic import DETECTOR, ScriptedDevice, frame_for, handlers
+from tests.synthetic import DETECTOR, ScriptedDevice, frame_for, handlers, paint_points
 
 import numpy as np
 
@@ -45,6 +45,20 @@ class GotoTest(unittest.TestCase):
         device = game('港区', landing='出征-演习')
         self.assertEqual(ui(device).ui_goto('出征-远征'), '出征-远征')
         self.assertEqual(device.clicks, [('港区', '出征'), ('出征-演习', '远征标签')])
+
+    def test_exercise_tab_561_replans_only_with_back_and_selected_tab(self):
+        # Samples from the current header, including the blue interior of 习.
+        back = '509|25|C5C1C1,500|31|C6C2C1,519|31|C5C1C1,509|52|C6C2C1,505|51|C6C2C1,514|51|C5C2C1'
+        selected = '502|250|E48410'
+        glyph = '522|311|FFFFFF,522|319|FFFFFF,507|316|FFFFFF,510|307|FFFFFF,518|304|E48410'
+        image = np.zeros((720, 1280, 3), np.uint8)
+        paint_points(image, f'{back},{selected},{glyph}')
+        self.assertTrue(DETECTOR.is_page('出征-演习', image))
+        device = game('港区', extra_screens={'出征-演习': image})
+        ui(device).ui_goto('出征-远征')
+        self.assertEqual(device.clicks, [('港区', '出征'), ('出征-演习', '远征标签')])
+        for partial in (f'{back},{glyph}', f'{selected},{glyph}', f'{back},{selected},{glyph},518|304|FFFFFF'):
+            self.assertIsNone(DETECTOR.detect(paint_points(np.zeros_like(image), partial)))
 
     def test_landing_on_destination_needs_one_click(self):
         device = game('港区', landing='出征-远征')

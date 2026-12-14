@@ -28,7 +28,6 @@ from module.device.method.utils import retry_sleep
 from module.device.connection import Connection
 from module.device.compat import EmulatorNotRunningError, RequestHumanTakeover
 from module.device.compat import logger
-from module.vision.color import SCREEN_H, SCREEN_W
 
 
 class NemuIpcIncompatible(Exception):
@@ -262,6 +261,9 @@ class NemuIpcImpl:
             f'version={version}, '
             f'display_id={display_id}'
         )
+        # nemu_disconnect returns void. Do not interpret an undefined return
+        # register as a failure and disconnect the same handle a second time.
+        self.lib.nemu_disconnect.restype = None
         self.ipc_dll: str = ipc_dll
         self.connect_id: int = 0
         self.width = 0
@@ -305,6 +307,7 @@ class NemuIpcImpl:
             )
 
         self.connect_id = connect_id
+        self.width = self.height = 0
         # logger.info(f'NemuIpc connected: {self.connect_id}')
 
     @retry(on_exhausted=EmulatorNotRunningError)
@@ -356,7 +359,7 @@ class NemuIpcImpl:
             result = func(*args)
 
         err = False
-        if func.__name__ == '_screenshot':
+        if func.__name__ in ('_screenshot', 'nemu_disconnect'):
             pass
         elif func.__name__ == 'nemu_connect':
             if result == 0:
@@ -426,9 +429,15 @@ class NemuIpcImpl:
         if self.connect_id == 0:
             self.connect()
 
+        previous = self.width, self.height
         pixels_pointer = self.run_func(self._screenshot, timeout=timeout)
+        # MuMu can keep capturing after Android rotates while input still uses
+        # the display geometry from connect(). Never act on that transition frame.
+        if all(previous) and previous != (self.width, self.height):
+            logger.info(f'[设备-NemuIpc] 画面尺寸变化 {previous} → {(self.width, self.height)}，重连后重新截图')
+            self.reconnect()
+            pixels_pointer = self.run_func(self._screenshot, timeout=timeout)
 
-        # image = np.ctypeslib.as_array(pixels_pointer, shape=(self.height, self.width, 4))
         image = np.ctypeslib.as_array(pixels_pointer.contents).reshape((self.height, self.width, 4))
         return image
 
@@ -448,6 +457,7 @@ class NemuIpcImpl:
         # 这里统一转成 Python int；None / nan / inf 之类的无效坐标会抛
         # TypeError / ValueError / OverflowError，由 retry 包装按「调用方参数错误」
         # 直接抛出，同样不会触发模拟器重启。
+        # IPC accepts display pixels, not Android's raw touch panel coordinates.
         x, y = int(x), int(y)
 
         ret = self.run_func(
@@ -638,31 +648,6 @@ class NemuIpc(Connection):
         cv2.flip(image, 0, dst=image)
         return image
 
-    def _nemu_gesture_down(self):
-        """Resolve screen → IPC coordinates once per gesture, never mid-swipe."""
-        ipc = self.nemu_ipc
-        if ipc.version != '12.0':
-            return ipc.down
-
-        # MuMu 12 can capture landscape while its direct touch panel is still
-        # portrait. Match only the internal game display, not a second mapper.
-        layout = self.adb_shell(['dumpsys', 'input'])
-        for mapper in layout.split('Touch Input Mapper (mode - ')[1:]:
-            if not mapper.startswith('DIRECT):'):
-                continue
-            mapper = mapper.partition('Bounded display id:')[0]
-            if not (f'Viewport INTERNAL: displayId={ipc.display_id},' in mapper
-                    and f'logicalFrame=[0, 0, {SCREEN_W}, {SCREEN_H}]' in mapper
-                    and f'RawSurfaceWidth: {SCREEN_H}px' in mapper
-                    and f'RawSurfaceHeight: {SCREEN_W}px' in mapper):
-                continue
-            # Raw axis maxima are inclusive (720, 1280), unlike pixel indices.
-            if 'SurfaceOrientation: 1' in mapper:
-                return lambda x, y: ipc.down(SCREEN_H - int(y), int(x))
-            if 'SurfaceOrientation: 3' in mapper:
-                return lambda x, y: ipc.down(int(y), SCREEN_W - int(x))
-        return ipc.down
-
     def click_nemu_ipc(self, x, y):
         """
         通过 NemuIpc 模拟点击指定坐标。
@@ -671,12 +656,11 @@ class NemuIpc(Connection):
             x: 点击横坐标。
             y: 点击纵坐标。
         """
-        duration = ensure_time((0.010, 0.020))
-        down = self._nemu_gesture_down()
-        down(x, y)
-        self.sleep(duration)
+        down = ensure_time((0.010, 0.020))
+        self.nemu_ipc.down(x, y)
+        self.sleep(down)
         self.nemu_ipc.up()
-        self.sleep(0.050 - duration)
+        self.sleep(0.050 - down)
 
     def long_click_nemu_ipc(self, x, y, duration=1.0):
         """
@@ -687,8 +671,7 @@ class NemuIpc(Connection):
             y: 长按纵坐标。
             duration: 长按持续时间（秒）。
         """
-        down = self._nemu_gesture_down()
-        down(x, y)
+        self.nemu_ipc.down(x, y)
         self.sleep(duration)
         self.nemu_ipc.up()
         self.sleep(0.050)
@@ -703,9 +686,8 @@ class NemuIpc(Connection):
         """
         points = insert_swipe(p0=p1, p3=p2)
 
-        down = self._nemu_gesture_down()
         for point in points:
-            down(*point)
+            self.nemu_ipc.down(*point)
             self.sleep(0.010)
 
         self.nemu_ipc.up()
@@ -725,19 +707,18 @@ class NemuIpc(Connection):
         p2 = np.array(p2) - random_rectangle_point(point_random)
         points = insert_swipe(p0=p1, p3=p2, speed=20)
 
-        down = self._nemu_gesture_down()
         for point in points:
-            down(*point)
+            self.nemu_ipc.down(*point)
             self.sleep(0.010)
 
-        down(*p2)
+        self.nemu_ipc.down(*p2)
         self.sleep(0.140)
-        down(*p2)
+        self.nemu_ipc.down(*p2)
         self.sleep(0.140)
 
         hold_duration = ensure_time(hold_duration) - 0.28
         if hold_duration > 0:
-            down(*p2)
+            self.nemu_ipc.down(*p2)
             self.sleep(hold_duration)
 
         self.nemu_ipc.up()

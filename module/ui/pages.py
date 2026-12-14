@@ -8,6 +8,7 @@ reproduces the original function's priority.
 import json
 from pathlib import Path
 
+from module.ui.assets import EXERCISE_TITLE_561
 from module.vision import color
 
 KINDS = ('points', 'color', 'find_multi', 'find')
@@ -54,6 +55,17 @@ class PageDetector:
         self.checks = data['checks']
         self.pages = data['pages']
         self.names = sorted({p['name'] for p in self.pages})
+
+        # The bytecode itself misses the 5.6.1 title, so a new seed cannot
+        # recover it. Extend just the glyph group; retain all other conditions.
+        old_title = '523|319|FFFFFE-555555,523|307|FFFFFE-555555,507|313|FFFFFE-555555,510|305|FFFFFE-555555'
+        for rule in self.pages:
+            if rule['name'] != '出征-演习':
+                continue
+            for group in rule['all']:
+                if any(self.checks[c]['args'][0] == old_title for c in group):
+                    self.checks['exercise_title_561'] = {'kind': 'points', 'args': [EXERCISE_TITLE_561, 0.9]}
+                    group.append('exercise_title_561')
 
     def check(self, check_id, frame):
         if check_id not in frame.cache:

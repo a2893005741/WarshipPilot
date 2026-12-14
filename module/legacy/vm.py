@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 from lupa.lua52 import LuaRuntime
 
+from module.ui.assets import EXERCISE_TITLE_561
 from module.vision.color import _scan_order
 
 
@@ -300,12 +301,7 @@ class LegacyVM:
         return bool(np.all(np.abs(self.image[610,645].astype(int)-[34,143,246])<35))
 
     def exercise_page(self):
-        # 游戏 5.6.1 的「演习」标签字体下移约 2px，原 523|319 与 523|307 落在「习」字顶横上方。
-        return self.points(
-            '522|311|FFFFFE-555555,522|319|FFFFFE-555555,507|316|FFFFFE-555555,'
-            '510|307|FFFFFE-555555,518|304|E48410',
-            0.9,
-        )
+        return self.points(EXERCISE_TITLE_561, 0.9)
 
     def set_physical(self, value):
         self.physical = bool(value)
