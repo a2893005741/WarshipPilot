@@ -572,9 +572,15 @@ class TaskController:
                 launcher.publish({'instance': '舰R', 'title': title, 'content': str(exc)[:200]})
             self.persist()
         except Exception as exc:
-            self.vm=None;self.touch=None
-            if self.scheduler and self.result.get('task'):
-                self.task_failed(self.result['task'], str(exc))
-            self.result.update(status='fault',error=str(exc)[:700],action='已停止输入')
-            self.event('停止：'+str(exc)[:500]);self.persist()
-            self.runtime.save_fault('原任务停止：'+str(exc)[:300])
+            self.legacy_fault(str(exc))
+
+    def legacy_fault(self, message):
+        # Capture can fail outside tick(). Never retain a suspended Lua VM or
+        # a half-finished swipe across a device disconnect.
+        self.vm = self.touch = None
+        if self.scheduler and self.result.get('task'):
+            self.task_failed(self.result['task'], message)
+        self.result.update(status='fault', error=message[:700], action='已停止输入')
+        self.event('停止：' + message[:500])
+        self.persist()
+        self.runtime.save_fault('原任务停止：' + message[:300])

@@ -18,6 +18,8 @@ from PIL import Image
 
 from module.base.nemu_ipc import NemuIpcImpl
 from module.device.adb_client import Adb, find_adb, mumu12_alias_port
+from module.device.mumu import MuMuInstance
+from module.exception import EmulatorNotRunningError
 from module.version import VERSION
 from module.logger import Store, atomic_json, now
 from module.config.config import Config
@@ -25,6 +27,8 @@ from module.vision.legacy import ColorProfile, LegacyVision
 from module.runtime.controller import TaskController
 
 ADB_RESTART_COOLDOWN = 120
+EMULATOR_RESTART_COOLDOWN = 180
+EMULATOR_START_TIMEOUT = 120
 ADB_CONNECTION_ERRORS = (RuntimeError, subprocess.TimeoutExpired)
 
 SCREENSHOT_DEFAULT, CONTROL_DEFAULT = 'nemu_ipc', 'ADB'  # the pair verified live in v0.4
@@ -65,6 +69,10 @@ class Runtime:
         self.config.setdefault('screenshot_method', SCREENSHOT_DEFAULT)
         self.config.setdefault('control_method', CONTROL_DEFAULT)
         self.config.setdefault('mumu_path', '')
+        self.config.setdefault('auto_restart_emulator', True)
+        self.mumu_instance = None
+        self.mumu_start_deadline = 0.0
+        self.next_emulator_restart = 0.0
         self.emulator = None
         self.emulator_error = ''
         self.updater = None  # set by gui.py (needs the server's shutdown hook)
@@ -161,9 +169,22 @@ class Runtime:
             return target
         return serial
 
-    def _select(self, serial):
+    def _bind_mumu(self, serial):
+        self.mumu_instance = None
+        if self.config.get('auto_restart_emulator') is True:
+            try:
+                self.mumu_instance = MuMuInstance.bind(serial, self.config['mumu_path'])
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+                self.store.event(f'本次连接无法启用模拟器崩溃恢复：{exc}', 'warning')
+
+    def _select(self, serial, *, automatic=False):
         serial = self._mumu12_redirect(serial)
         profile = self.adb.profile(serial)
+        if automatic and self.mumu_start_deadline and self.automation.scheduler and not profile['game_foreground']:
+            raise RuntimeError(f'{serial} 已上线，等待舰R进入前台')
+        self.mumu_start_deadline = 0.0
+        self.adb.input_checked = 0.0
+        self._bind_mumu(serial)
         self.open_emulator(serial)
         with self.lock:
             self.serial = serial
@@ -249,26 +270,56 @@ class Runtime:
         if state != 'device':
             raise RuntimeError(f'{serial} 未在线，请确认模拟器已启动且 ADB 调试已开启')
 
-    def _restart_adb_service(self, serial):
+    def _release_connection(self):
         with self.lock:
             self._check_device_change()
-            self.next_adb_restart = time.monotonic() + ADB_RESTART_COOLDOWN
             self.serial, self.status, self.profile, self.frame = '', 'idle', None, None
             self.legacy_result = None
             self.recent_frames.clear()
             self.recognition = {"label": "未分类", "score": None}
             self.session = None
-        self.store.event(f'正在重启共享 ADB 服务并重新连接 {serial}', 'warning')
         # Cached forwards and control streams cannot survive a server restart.
         self.close_emulator()
         self.adb.close()
         self.adb.ipc_failed = ''
+
+    def _restart_adb_service(self, serial):
+        self._release_connection()
+        self.next_adb_restart = time.monotonic() + ADB_RESTART_COOLDOWN
+        self.store.event(f'正在重启共享 ADB 服务并重新连接 {serial}', 'warning')
         try:
             self.adb.restart_service()
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError('重启 ADB 服务超时') from exc
 
-    def _connect_with_recovery(self, serial):
+    def _restart_exited_mumu(self, serial):
+        # Called only by the automatic reconnect loop, under io_lock. A saved
+        # port alone is not evidence that this process ever owned the instance.
+        instance = self.mumu_instance
+        if (not instance or instance.serial != serial or not self.automation.scheduler
+                or self.config.get('auto_restart_emulator') is not True
+                or time.monotonic() < self.next_emulator_restart
+                or self._target_listening(serial)):
+            return
+        try:
+            if not instance.stopped():
+                return
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            # Losing access to the manager must not block normal ADB recovery.
+            self.store.event(f'无法确认 MuMu 是否退出，仅尝试 ADB 恢复：{exc}', 'warning')
+            return
+        self._release_connection()
+        if self.stop_event.is_set() or not self.automation.scheduler or self.automation.update_pending:
+            return
+        # A timeout can mean the request was accepted. Disarm until the next
+        # verified connection rather than submitting another launch every poll.
+        self.mumu_instance = None
+        self.next_emulator_restart = time.monotonic() + EMULATOR_RESTART_COOLDOWN
+        self.mumu_start_deadline = time.monotonic() + EMULATOR_START_TIMEOUT
+        self.store.event(f'MuMu 实例 {instance.index}（{serial}）已退出，正在重新启动模拟器和舰R', 'warning')
+        instance.launch()
+
+    def _connect_with_recovery(self, serial, *, automatic=False):
         try:
             state = self._connect_transport(serial)
             if state == 'offline':
@@ -280,6 +331,10 @@ class Runtime:
         except ADB_CONNECTION_ERRORS as exc:
             state = None  # The ADB server did not return a device list.
             transport_error = exc
+        if automatic and state in ('', 'offline'):
+            self._restart_exited_mumu(serial)
+            if self.mumu_start_deadline:
+                raise RuntimeError(f'等待 MuMu 实例 {serial} 启动')
         can_restart = (state is None or state == 'offline' or
                        (state == '' and serial.startswith('127.0.0.1:') and self._target_listening(serial)))
         if (can_restart and time.monotonic() >= self.next_adb_restart
@@ -332,16 +387,24 @@ class Runtime:
                 return
             try:
                 self._check_device_change()
+                if self.mumu_start_deadline and time.monotonic() >= self.mumu_start_deadline:
+                    self.mumu_start_deadline = 0.0
+                    if self.automation.scheduler:
+                        self.automation.control('scheduler-stop')
+                        self.store.event('模拟器恢复超时，已停止调度，请检查 MuMu 和舰R前台状态', 'warning')
                 serial = self._configured_serial()
-                self._connect_with_recovery(serial)
-                self._select(serial)
+                self._connect_with_recovery(serial, automatic=True)
+                self._select(serial, automatic=True)
             except Exception as exc:
                 message = str(exc)[:200]
                 if message != self.connect_error:
-                    self.store.event('自动连接模拟器失败，15 秒后重试：' + message, 'warning')
+                    if self.mumu_start_deadline:
+                        self.store.event('模拟器恢复中：' + message)
+                    else:
+                        self.store.event('自动连接模拟器失败，15 秒后重试：' + message, 'warning')
                 self.connect_error = message
             finally:
-                self.next_connect = time.monotonic() + 15
+                self.next_connect = time.monotonic() + (3 if self.mumu_start_deadline else 15)
 
     def set_serial(self, serial):
         """Save the emulator serial and reconnect to it; blank means auto-detect."""
@@ -349,6 +412,9 @@ class Runtime:
         with self.io_lock, self.lock:
             if self.automation.busy:
                 raise ValueError('请先停止当前任务')
+            if serial != self.config.get('serial'):
+                self.mumu_instance = None
+                self.mumu_start_deadline = 0.0
             self.config['serial'] = serial
             self.save_config()
             if self.serial and self.serial != serial:
@@ -380,6 +446,8 @@ class Runtime:
                 self.error = ""
             elif action == "disconnect":
                 self.auto_connect_enabled = False
+                self.mumu_instance = None
+                self.mumu_start_deadline = 0.0
                 self.automation.scheduler = False
                 self.automation.stop('已断开设备并停止任务')
                 self.close_emulator()
@@ -457,11 +525,17 @@ class Runtime:
                     with self.lock:
                         self.failures += 1
                         self.error = str(exc)[:500]
-                        self.store.event(f"截图失败 ({self.failures}/3)：{self.error}", "warning")
-                        if self.failures >= 3:
+                        # Method-level retries are already exhausted for this exception.
+                        limit = 1 if isinstance(exc, EmulatorNotRunningError) else 3
+                        self.store.event(f"截图失败 ({self.failures}/{limit})：{self.error}", "warning")
+                        if self.failures >= limit:
                             self.status = "fault"
                             self.session = None
-                            self.save_fault("连续三次截图失败，请检查实例后恢复采集")
+                            self.next_connect = 0
+                            if self.automation.vm is not None:
+                                self.automation.legacy_fault(self.error)
+                            else:
+                                self.save_fault("截图中断，准备重新连接：" + self.error[:300])
             active = self.automation.vm and self.automation.result['status']=='running'
             self.wake.wait(.02 if active else self.config.get("interval", 3))
 
@@ -608,7 +682,8 @@ class Runtime:
     def device_state(self):
         from module.device.device import CONTROL_METHODS, SCREENSHOT_METHODS
         return {'screenshot_method': self.config['screenshot_method'], 'control_method': self.config['control_method'],
-                'mumu_path': self.config['mumu_path'], 'screenshot_methods': list(SCREENSHOT_METHODS),
+                'mumu_path': self.config['mumu_path'], 'auto_restart_emulator': self.config['auto_restart_emulator'],
+                'screenshot_methods': list(SCREENSHOT_METHODS),
                 'control_methods': list(CONTROL_METHODS), 'ready': self.emulator is not None,
                 'error': self.emulator_error, 'benchmark': deepcopy(self.benchmark)}
 
@@ -663,20 +738,28 @@ class Runtime:
             if len(self.recent_frames) > 8:
                 del self.recent_frames[next(iter(self.recent_frames))]
 
-    def save_device_settings(self, screenshot_method, control_method, mumu_path):
+    def save_device_settings(self, screenshot_method, control_method, mumu_path, auto_restart_emulator=None):
         from module.device.device import CONTROL_METHODS, SCREENSHOT_METHODS
         if screenshot_method not in SCREENSHOT_METHODS or control_method not in CONTROL_METHODS:
             raise ValueError('未知的截图或控制方式')
+        if auto_restart_emulator is not None and not isinstance(auto_restart_emulator, bool):
+            raise ValueError('模拟器崩溃恢复必须为布尔值')
         if mumu_path and not Path(mumu_path).exists():
             raise ValueError('MuMu 路径不存在')
         with self.io_lock:
             if self.automation.busy or self.benchmark['running'] or self.automation.update_pending:
                 raise ValueError('任务或测试运行中，不能切换方式')
             with self.lock:
+                if auto_restart_emulator is not None:
+                    self.config['auto_restart_emulator'] = auto_restart_emulator
+                if not self.config['auto_restart_emulator'] or mumu_path != self.config['mumu_path']:
+                    self.mumu_instance = None
+                    self.mumu_start_deadline = 0.0
                 self.config.update(screenshot_method=screenshot_method, control_method=control_method,
                                    mumu_path=mumu_path)
                 self.save_config()
-            if self.serial:
+            if self.serial and self.status != 'fault':
+                self._bind_mumu(self.serial)
                 self.open_emulator(self.serial)
         self.store.event(f'设备方式：截图 {screenshot_method} · 控制 {control_method}'
                          + (f' · 初始化失败：{self.emulator_error}' if self.emulator_error else ''))

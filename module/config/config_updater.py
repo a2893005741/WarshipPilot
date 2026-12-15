@@ -22,7 +22,7 @@ def build():
         (FOLDER / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     template = {'schema_version': 2,
                 'Device': {'serial': '', 'interval': 3, 'screenshot_method': 'nemu_ipc',
-                           'control_method': 'ADB', 'mumu_path': ''},
+                           'control_method': 'ADB', 'mumu_path': '', 'auto_restart_emulator': True},
                 'Tasks': {task: {group: {name: field['value'] for name, field in fields.items()}
                                  for group, fields in groups.items()} for task, groups in args.items()},
                 'Scheduler': {'Enable': False, 'NextRun': {}}}

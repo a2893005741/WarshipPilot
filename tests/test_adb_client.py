@@ -43,7 +43,9 @@ class RuntimeRecoveryTest(unittest.TestCase):
         r.lock, r.io_lock = threading.RLock(), threading.Lock()
         r.config = {'serial': TARGET, 'screenshot_method': 'ADB', 'control_method': 'ADB'}
         r.benchmark = {'running': False}
-        r.automation = SimpleNamespace(busy=False, update_pending=False)
+        r.automation = SimpleNamespace(busy=False, update_pending=False, scheduler=False)
+        r.mumu_instance = None
+        r.next_emulator_restart = r.mumu_start_deadline = 0
         r.auto_connect_enabled = True
         r.next_connect = r.next_adb_restart = 0
         r.status, r.serial, r.connect_error = 'idle', '', ''

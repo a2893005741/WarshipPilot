@@ -13,6 +13,7 @@ export type DeviceState = {
   screenshot_method: string;
   control_method: string;
   mumu_path: string;
+  auto_restart_emulator: boolean;
   screenshot_methods: string[];
   control_methods: string[];
   ready: boolean;
@@ -62,6 +63,7 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
   const [shot, setShot] = useState("nemu_ipc");
   const [control, setControl] = useState("ADB");
   const [mumu, setMumu] = useState("");
+  const [autoRestart, setAutoRestart] = useState(true);
   const [clickReady, setClickReady] = useState(false);
   const [serialInput, setSerialInput] = useState(serial);
   useEffect(() => { setSerialInput(serial); }, [serial]);
@@ -70,12 +72,13 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
       setShot(device.screenshot_method);
       setControl(device.control_method);
       setMumu(device.mumu_path);
+      setAutoRestart(device.auto_restart_emulator);
     }
-  }, [device?.screenshot_method, device?.control_method, device?.mumu_path]);
+  }, [device?.screenshot_method, device?.control_method, device?.mumu_path, device?.auto_restart_emulator]);
   if (!device) return null;
   const running = device.benchmark.running;
   const save = (s = shot, c = control) =>
-    api("device-config", { screenshot_method: s, control_method: c, mumu_path: mumu }).then(onChanged).catch((e) => onError(e.message));
+    api("device-config", { screenshot_method: s, control_method: c, mumu_path: mumu, auto_restart_emulator: autoRestart }).then(onChanged).catch((e) => onError(e.message));
   const bench = (kind: "screenshot" | "click") =>
     api("benchmark", { kind, methods: [] }).then(() => { setClickReady(false); onChanged(); }).catch((e) => onError(e.message));
   const status = device.ready ? "已就绪" : connected ? "未初始化" : "未连接";
@@ -100,8 +103,14 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
           {device.control_methods.map((m) => <option key={m}>{m}</option>)}
         </Select>
       </Row>
-      <Row label="MuMu 安装目录" help="nemu_ipc 截图使用；留空自动查找。">
+      <Row label="MuMu 安装目录" help="用于 IPC 截图和崩溃恢复；留空自动查找。">
         <Input value={mumu} onChange={(e) => setMumu(e.target.value)} placeholder="例如 D:\MuMu\MuMuPlayer" disabled={running} />
+      </Row>
+      <Row label="模拟器崩溃恢复" help="调度期间，已连接的 MuMu 12 实例退出后自动启动原实例和舰 R。手动关模拟器前请先停止调度。">
+        <label className="warship-check">
+          <input type="checkbox" checked={autoRestart} onChange={(e) => setAutoRestart(e.target.checked)} disabled={running} />
+          崩溃后自动重启
+        </label>
       </Row>
       <Row label="应用设置" help={device.error ? `初始化失败：${device.error}` : "保存后重新初始化截图与控制。"}>
         <button className="button primary" disabled={running} onClick={() => save()}><Save size={16} />保存并重新初始化</button>

@@ -5,7 +5,8 @@
     "interval": 3,
     "screenshot_method": "nemu_ipc",
     "control_method": "ADB",
-    "mumu_path": ""
+    "mumu_path": "",
+    "auto_restart_emulator": true
   },
   "Tasks": {
     "general": {
