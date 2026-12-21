@@ -103,6 +103,17 @@ class PersistenceTest(unittest.TestCase):
         c.control('scheduler-stop')
         self.assertFalse(Recording(self.runtime).scheduler)
 
+    def test_scheduler_start_checks_expedition_despite_saved_due_time(self):
+        configure(self.root, 'expedition', enabled=True, start_time='23:59')
+        configure(self.root, 'exercise', enabled=True)
+        c = Recording(self.runtime)
+        c.due = {'expedition': '2099-01-01T00:00:00+00:00', 'exercise': '2099-01-01T00:00:00+00:00'}
+        c.save_due()
+        c.control('scheduler-start')
+        c.schedule()
+        self.assertEqual(c.started, ['expedition'])
+        self.assertEqual(c.due['exercise'], '2099-01-01T00:00:00+00:00')
+
     def test_waits_for_device_instead_of_failing(self):
         c = Recording(self.runtime)
         c.scheduler = True

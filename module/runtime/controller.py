@@ -289,6 +289,12 @@ class TaskController:
                 raise ValueError('请先在任务参数页启用至少一项任务')
             self.scheduler = True
             self.failures.clear()
+            if 'expedition' in self.due:
+                # The saved time may be a retry delay, the fallback interval or
+                # a countdown the player has since changed by hand: look at
+                # 港区 now. Moved to now, not removed, so StartTime (which only
+                # gates a task without a due time) cannot postpone the check.
+                self.due['expedition'] = datetime.now(timezone.utc).isoformat()
             self.runtime.auto_connect_enabled = True
             self.runtime.next_connect = 0
             self.save_due()
