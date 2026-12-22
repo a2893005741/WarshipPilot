@@ -146,6 +146,20 @@ describe('资源卡片', () => {
     expect(render(12001)).not.toContain('guild_coin.webp')
   })
 
+  it('舰R油弹钢铝四项资源使用游戏原生图标', () => {
+    const html = renderResources([
+      {name: 'Fuel', label: '油料', value: 3306494, record: '2026-12-23T01:58:00Z'},
+      {name: 'Ammo', label: '弹药', value: 3770196, record: '2026-12-23T01:58:00Z'},
+      {name: 'Steel', label: '钢材', value: 3539341, record: '2026-12-23T01:58:00Z'},
+      {name: 'Bauxite', label: '铝材', value: 3993004, record: '2026-12-23T01:58:00Z'},
+    ], ['Fuel', 'Ammo', 'Steel', 'Bauxite'])
+
+    expect(html).toContain('warship_fuel.webp')
+    expect(html).toContain('warship_ammo.webp')
+    expect(html).toContain('warship_steel.webp')
+    expect(html).toContain('warship_bauxite.webp')
+  })
+
   it('actionPointDogIcon 的档位边界与回退', () => {
     const ap = (total: number, extra: Partial<Resource> = {}) => ({name: 'ActionPoint', label: '行动力', value: 100, total, ...extra})
     expect(actionPointDogIcon(ap(6000))).toBeUndefined()
