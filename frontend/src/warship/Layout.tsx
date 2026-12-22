@@ -24,3 +24,4 @@ export const Capture = lazy(() => import("./Capture").then(module => ({default: 
 export const LegacyRulesPage = lazy(() => import("./LegacyRulesPage").then(module => ({default: module.LegacyRulesPage})));
 export const Samples = lazy(() => import("./Samples").then(module => ({default: module.Samples})));
 export const ConfigImport = lazy(() => import("./ConfigImport").then(module => ({default: module.ConfigImport})));
+export const Statistics = lazy(() => import("./Statistics").then(module => ({default: module.Statistics})));

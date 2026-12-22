@@ -23,6 +23,7 @@ from module.exception import EmulatorNotRunningError
 from module.version import VERSION
 from module.logger import Store, atomic_json, now
 from module.config.config import Config
+from module.stats.store import StatsStore
 from module.vision.legacy import ColorProfile, LegacyVision
 from module.runtime.controller import TaskController
 
@@ -59,9 +60,13 @@ LABELS = ("母港", "出征选择", "关卡选择", "舰队准备", "地图节�
 class Runtime:
     def __init__(self, data: Path, resources: Path):
         self.store = Store(data)
+        self.stats = StatsStore(data)
         self.resources = resources
         self.lock = threading.RLock()
         self.io_lock = threading.Lock()
+        self._sample_lock = threading.Lock()
+        self._last_resource_sample = 0.0
+        self._home_detector = None
         self.settings = Config(data)
         self.settings.ensure()
         self.config = self.settings.section("Device")
@@ -536,6 +541,11 @@ class Runtime:
                                 self.automation.legacy_fault(self.error)
                             else:
                                 self.save_fault("截图中断，准备重新连接：" + self.error[:300])
+            if self.status == "live" and self.frame and time.monotonic() - self._last_resource_sample >= 15:
+                self._maybe_sample_home_resources(
+                    raw=self.frame.get('png') if getattr(self.frame, 'rgb', None) is None else None,
+                    rgb=getattr(self.frame, 'rgb', None),
+                )
             active = self.automation.vm and self.automation.result['status']=='running'
             self.wake.wait(.02 if active else self.config.get("interval", 3))
 
@@ -737,6 +747,138 @@ class Runtime:
             self.recent_frames[self.sequence] = self.frame
             if len(self.recent_frames) > 8:
                 del self.recent_frames[next(iter(self.recent_frames))]
+        self._maybe_sample_home_resources(rgb=rgb)
+
+    def _maybe_sample_home_resources(self, rgb=None, raw=None):
+        """Passively record 港区 top-bar resources at most once every 15 seconds."""
+        stats = getattr(self, 'stats', None)
+        if stats is None:
+            return
+        with self._sample_lock:
+            now_mono = time.monotonic()
+            if now_mono - self._last_resource_sample < 15:
+                return
+            self._last_resource_sample = now_mono
+        try:
+            if rgb is None and raw is not None:
+                arr = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if arr is None:
+                    return
+                rgb = cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+            if rgb is None or rgb.shape[:2] != (720, 1280):
+                return
+            if self._home_detector is None:
+                from module.ui.pages import PageDetector
+                self._home_detector = PageDetector(self.resources / 'assets' / 'pages.json')
+            from module.stats.ocr import is_resource_detail_popup, read_home_resources, read_resource_detail_exact
+            if is_resource_detail_popup(rgb):
+                reading = read_resource_detail_exact(rgb)
+                if reading is not None:
+                    stats.record_snapshot(
+                        reading.fuel,
+                        reading.ammo,
+                        reading.steel,
+                        reading.bauxite,
+                        precision='exact',
+                        source='resource_detail',
+                        raw_texts=reading.raw_texts,
+                    )
+                return
+            if self._home_detector.detect(rgb) != '港区':
+                return
+            reading = read_home_resources(rgb)
+            if reading is not None:
+                stats.record_snapshot(
+                    reading.fuel,
+                    reading.ammo,
+                    reading.steel,
+                    reading.bauxite,
+                    precision=reading.precision,
+                    source='home_header',
+                    raw_texts=reading.raw_texts,
+                )
+        except Exception:
+            pass
+
+    def sample_exact_resources(self) -> dict:
+        """Click 港区 resource bar to open 资源产量 popup and record exact integer balances."""
+        stats = getattr(self, 'stats', None)
+        if stats is None:
+            raise ValueError('统计服务未初始化')
+        from module.stats.ocr import (
+            HOME_RESOURCE_CLICK_POS,
+            RESOURCE_DETAIL_CLOSE_POS,
+            is_resource_detail_popup,
+            read_resource_detail_exact,
+        )
+        from module.ui.pages import PageDetector
+
+        with self.io_lock:
+            if not self.serial or self.status != 'live' or self.emulator is None:
+                raise ValueError('请先连接舰R并恢复实时画面')
+            if self.automation.busy or self.benchmark['running'] or self.automation.update_pending:
+                raise ValueError('任务、设备测试或更新进行中，请稍后再试')
+            if self._home_detector is None:
+                self._home_detector = PageDetector(self.resources / 'assets' / 'pages.json')
+
+            def snap():
+                rgb = self.emulator.screenshot()
+                self.publish_frame(rgb, backend=self.emulator.config.Emulator_ScreenshotMethod)
+                return rgb
+
+            rgb = snap()
+            reading = None
+            opened_by_us = False
+            if is_resource_detail_popup(rgb):
+                reading = read_resource_detail_exact(rgb)
+            else:
+                if self._home_detector.detect(rgb) != '港区':
+                    raise ValueError('游戏当前不在港区，请先回到港区后再读取精确库存')
+                self.adb.ensure_input_ready(self.serial)
+                self.emulator.click(*HOME_RESOURCE_CLICK_POS)
+                opened_by_us = True
+                for _ in range(12):
+                    time.sleep(0.25)
+                    rgb = snap()
+                    if is_resource_detail_popup(rgb):
+                        reading = read_resource_detail_exact(rgb)
+                        if reading is not None:
+                            break
+            if opened_by_us:
+                try:
+                    self.emulator.click(*RESOURCE_DETAIL_CLOSE_POS)
+                    for _ in range(8):
+                        time.sleep(0.25)
+                        after = snap()
+                        if not is_resource_detail_popup(after):
+                            break
+                except Exception:
+                    pass
+            if reading is None:
+                raise RuntimeError('未能读取资源产量详情弹窗，请确认游戏画面正常')
+
+            stats.record_snapshot(
+                reading.fuel,
+                reading.ammo,
+                reading.steel,
+                reading.bauxite,
+                precision='exact',
+                source='resource_detail',
+                raw_texts=reading.raw_texts,
+                min_interval_seconds=0,
+            )
+            self.store.event(
+                f'资源统计 · 精确库存：油 {reading.fuel:,} · 弹 {reading.ammo:,} · '
+                f'钢 {reading.steel:,} · 铝 {reading.bauxite:,}'
+            )
+            return {
+                'fuel': reading.fuel,
+                'ammo': reading.ammo,
+                'steel': reading.steel,
+                'bauxite': reading.bauxite,
+                'precision': 'exact',
+                'source': 'resource_detail',
+            }
 
     def save_device_settings(self, screenshot_method, control_method, mumu_path, auto_restart_emulator=None):
         from module.device.device import CONTROL_METHODS, SCREENSHOT_METHODS
@@ -828,3 +970,5 @@ class Runtime:
         if not self.thread.is_alive():
             if self.adb:self.adb.close()
             self.store.close()
+            if getattr(self, 'stats', None) is not None:
+                self.stats.close()

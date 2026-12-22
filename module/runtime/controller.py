@@ -261,6 +261,16 @@ class TaskController:
                 if getattr(result, 'chapters', None):
                     mode = MODES.get(getattr(result, 'mode', ''), '')
                     self.runtime.store.event(f'原生任务 · 远征逐章倒计时（{mode}）：' + chapter_summary(result.chapters))
+                rewards = getattr(result, 'rewards', None) or []
+                if rewards:
+                    sf = sum(r['fuel'] for r in rewards)
+                    sa = sum(r['ammo'] for r in rewards)
+                    ss = sum(r['steel'] for r in rewards)
+                    sb = sum(r['bauxite'] for r in rewards)
+                    sg = sum(1 for r in rewards if r.get('greatSuccess'))
+                    self.runtime.store.event(
+                        f'原生任务 · 远征收益：油+{sf} 弹+{sa} 钢+{ss} 铝+{sb}（{len(rewards)}次，大成功{sg}次）'
+                    )
             elif status == 'stopped':
                 self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())
             else:

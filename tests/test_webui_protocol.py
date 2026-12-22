@@ -236,6 +236,47 @@ class ProtocolTest(unittest.TestCase):
             topics = {ws.receive_json()['topic'] for _ in range(2)}
             self.assertEqual(topics, {'instances', 'overview'})
 
+    def test_warship_stats_rpc_endpoints_and_overview_resources(self):
+        from module.stats.store import StatsStore
+        stats = StatsStore(self.root)
+        self.addCleanup(stats.close)
+        self.runtime.stats = stats
+        stats.record_snapshot(3200000, 3700000, 3400000, 3900000, 'approx', raw_texts=['3.2M', '3.7M', '3.4M', '3.9M'])
+        stats.record_expedition(2, 1, 264, 309, 35, 35, great_success=True)
+
+        with self.client.websocket_connect('/api/v1/ws?channel=data') as ws:
+            self.login(ws)
+            ov = self.call(ws, 'warship.stats.overview', {'instance': INSTANCE, 'days': 30})
+            self.assertTrue(ov['ok'])
+            self.assertEqual(ov['result']['latest']['fuel'], 3200000)
+            self.assertEqual(ov['result']['today']['total'], 643)
+
+            ex = self.call(ws, 'warship.stats.expeditions', {'instance': INSTANCE, 'days': 30, 'limit': 10})
+            self.assertTrue(ex['ok'])
+            self.assertEqual(ex['result']['totalRecords'], 1)
+            self.assertEqual(ex['result']['records'][0]['expeditionId'], '2-1')
+
+            h24 = self.call(ws, 'warship.stats.expedition24h', {'instance': INSTANCE, 'mode': 'great', 'extra_bonus': 1})
+            self.assertTrue(h24['ok'])
+            self.assertEqual(h24['result']['actual24hSummary']['total'], 643)
+            self.assertEqual(len(h24['result']['hourly24']), 24)
+            self.assertIn('activeExpeditions', h24['result'])
+            self.assertGreaterEqual(len(h24['result']['theory24h']), 37)
+
+        with self.client.websocket_connect('/api/v1/ws') as ws:
+            self.login(ws)
+            overview = self.call(ws, 'overview.get', {'instance': INSTANCE})['result']
+            self.assertEqual([r['name'] for r in overview['resources']], ['Fuel', 'Ammo', 'Steel', 'Bauxite'])
+            self.assertEqual(overview['resources'][0]['display'], '~3.2M')
+
+            self.runtime.sample_exact_resources = lambda: {
+                'fuel': 3306389, 'ammo': 3770196, 'steel': 3539236, 'bauxite': 3992941,
+                'precision': 'exact', 'source': 'resource_detail',
+            }
+            refreshed = self.call(ws, 'warship.stats.refreshExact', {'instance': INSTANCE})
+            self.assertTrue(refreshed['ok'])
+            self.assertEqual(refreshed['result']['reading']['fuel'], 3306389)
+
 
 class SchemaShapeTest(unittest.TestCase):
     def test_every_field_has_a_frontend_type_and_text(self):

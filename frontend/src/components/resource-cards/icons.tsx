@@ -7,7 +7,7 @@ import { Box } from 'lucide-react'
 import type { Resource } from '../../api/types'
 import type { UiKey } from '../../i18n'
 /** 资源键 → i18n 标签键映射，卡片标题与选择网格共用。 */
-export const resourceLabels: Record<string, UiKey> = {Oil: 'resource.Oil', Coin: 'resource.Coin', Gem: 'resource.Gem', Cube: 'resource.Cube', Pt: 'resource.Pt', ActionPoint: 'resource.ActionPoint', YellowCoin: 'resource.YellowCoin', PurpleCoin: 'resource.PurpleCoin', Core: 'resource.Core', Medal: 'resource.Medal', Merit: 'resource.Merit', GuildCoin: 'resource.GuildCoin', Chip: 'resource.Chip', Distance: 'resource.Distance', ActionAsset: 'resource.ActionAsset'}
+export const resourceLabels: Record<string, UiKey> = {Fuel: 'resource.Fuel', Ammo: 'resource.Ammo', Steel: 'resource.Steel', Bauxite: 'resource.Bauxite', Oil: 'resource.Oil', Coin: 'resource.Coin', Gem: 'resource.Gem', Cube: 'resource.Cube', Pt: 'resource.Pt', ActionPoint: 'resource.ActionPoint', YellowCoin: 'resource.YellowCoin', PurpleCoin: 'resource.PurpleCoin', Core: 'resource.Core', Medal: 'resource.Medal', Merit: 'resource.Merit', GuildCoin: 'resource.GuildCoin', Chip: 'resource.Chip', Distance: 'resource.Distance', ActionAsset: 'resource.ActionAsset'}
 const iconBase = import.meta.env.BASE_URL
 const iconImages: Record<string, string> = {
   Oil: `${iconBase}oil.webp`,
@@ -49,11 +49,41 @@ export function actionPointDogIcon(resource?: Resource): string | undefined {
   return dogIconTiers.find(tier => total > tier.threshold)?.icon
 }
 
-/** 资源图标：优先内置图标图，缺失时回落到通用箱型图标。 */
+function WarshipResourceSvg({resourceKey, size}: {resourceKey: string; size: number}) {
+  if (resourceKey === 'Fuel') {
+    return <svg className="resource-icon-image" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="6" y="4" width="12" height="16" rx="2.5" fill="#22c55e" fillOpacity="0.18" stroke="#16a34a" strokeWidth="1.7"/>
+      <path d="M6 9h12M6 15h12M9 4v-1.5h6V4" stroke="#16a34a" strokeWidth="1.7" strokeLinecap="round"/>
+    </svg>
+  }
+  if (resourceKey === 'Ammo') {
+    return <svg className="resource-icon-image" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M8.5 20V10.5C8.5 7 10 4 10 4s1.5 3 1.5 6.5V20h-3Zm5 0V11c0-2.8 1.2-5 1.2-5s1.3 2.2 1.3 5v9h-2.5Z" fill="#eab308" fillOpacity="0.22" stroke="#ca8a04" strokeWidth="1.6" strokeLinejoin="round"/>
+      <path d="M6.5 20h11" stroke="#ca8a04" strokeWidth="1.7" strokeLinecap="round"/>
+    </svg>
+  }
+  if (resourceKey === 'Steel') {
+    return <svg className="resource-icon-image" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 15.5 7.5 8h9l3.5 7.5H4Z" fill="#64748b" fillOpacity="0.22" stroke="#475569" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="M6.5 11.5h11M7.5 15.5v2.5h9v-2.5" stroke="#475569" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  }
+  return <svg className="resource-icon-image" width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="m12 4 7 4.2v7.6L12 20l-7-4.2V8.2L12 4Z" fill="#f97316" fillOpacity="0.2" stroke="#ea580c" strokeWidth="1.7" strokeLinejoin="round"/>
+    <path d="M12 12 5 8.2m7 3.8 7-3.8M12 12v8" stroke="#ea580c" strokeWidth="1.5" strokeLinejoin="round"/>
+  </svg>
+}
+
+/** 资源图标：优先舰R专用四资图标与内置图标图，缺失时回落到通用箱型图标。 */
 export function ResourceIcon({resourceKey, size = 32, src}: {resourceKey: string; size?: number; src?: string}) {
+  if (!src && (resourceKey === 'Fuel' || resourceKey === 'Ammo' || resourceKey === 'Steel' || resourceKey === 'Bauxite')) {
+    return <WarshipResourceSvg resourceKey={resourceKey} size={size}/>
+  }
   const imageSrc = src ?? iconImages[resourceKey]
   return imageSrc ? <img className="resource-icon-image" src={imageSrc} alt="" width={size} height={size} draggable={false}/> : <Box size={Math.round(size * .62)}/>
 }
+/** 舰R四项资源卡片键序。 */
+export const warshipResourceKeys = ['Fuel', 'Ammo', 'Steel', 'Bauxite']
 /** 仪表盘卡片的默认选择；「恢复默认」按钮写回的就是这份清单。 */
 export const defaultResourceKeys = ['Oil', 'Coin', 'Gem', 'Cube', 'Distance', 'ActionAsset']
 

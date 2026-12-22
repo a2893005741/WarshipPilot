@@ -72,6 +72,22 @@ class Router:
             # authenticated session (password = this access code, or local)
             # receives the same Bearer key.
             'warship.httpKey': Method(p.Params, lambda _: {'key': self.key}),
+            'warship.stats.overview': Method(p.StatsOverviewParams, lambda x: service.stats_overview(x.instance, x.days), data_channel=True),
+            'warship.stats.expeditions': Method(
+                p.StatsExpeditionsParams,
+                lambda x: service.stats_expeditions(x.instance, x.days, x.expedition_id, x.date, x.offset, x.limit),
+                data_channel=True,
+            ),
+            'warship.stats.expedition24h': Method(
+                p.StatsExpedition24hParams,
+                lambda x: service.stats_expedition_24h(x.instance, x.mode, float(x.extra_bonus)),
+                data_channel=True,
+            ),
+            'warship.stats.refreshExact': Method(
+                p.InstanceParams,
+                lambda x: service.stats_refresh_exact(x.instance),
+                mutates=True,
+            ),
             # Shell features of AzurPilot that WarshipPilot does not have.
             'launcher.status': Method(p.Params, lambda _: runtime.launcher.status(), local_only=True),
             'launcher.autostart.set': Method(p.LauncherAutostartParams, lambda x: runtime.launcher.set_autostart(x.enabled), True, True),

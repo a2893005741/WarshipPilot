@@ -6,7 +6,7 @@ modelled; Azur Lane-only families (dock, mind, stock, opsi, ...) are absent.
 """
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 VERSION = 1
 
@@ -125,6 +125,23 @@ class StartupParams(InstanceParams):
 class CommitsParams(Params):
     offset: StrictInt = Field(default=0, ge=0)
     limit: StrictInt = Field(default=50, ge=1, le=100)
+
+
+class StatsOverviewParams(InstanceParams):
+    days: StrictInt = Field(default=30, ge=1, le=3650)
+
+
+class StatsExpeditionsParams(InstanceParams):
+    days: StrictInt = Field(default=30, ge=1, le=3650)
+    expedition_id: StrictStr | None = Field(default=None, max_length=16)
+    date: StrictStr | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
+    offset: StrictInt = Field(default=0, ge=0)
+    limit: StrictInt = Field(default=50, ge=1, le=200)
+
+
+class StatsExpedition24hParams(InstanceParams):
+    mode: Literal['normal', 'great'] = 'normal'
+    extra_bonus: StrictFloat | StrictInt = Field(default=1.0, ge=0.5, le=5.0)
 
 
 class SubscribeParams(Params):

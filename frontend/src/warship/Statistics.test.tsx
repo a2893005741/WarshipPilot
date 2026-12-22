@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppContext, type AppContextValue } from '../app/context'
+import { translateUi } from '../i18n'
+import { Statistics } from './Statistics'
+
+class MockResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+vi.mock('echarts/core', () => ({
+  use: vi.fn(),
+  getInstanceByDom: vi.fn(() => null),
+  init: vi.fn(() => ({
+    setOption: vi.fn(),
+    resize: vi.fn(),
+    dispose: vi.fn(),
+  })),
+}))
+
+const mockRequest = vi.fn()
+vi.mock('../api/client', () => ({
+  api: {
+    request: (...args: unknown[]) => mockRequest(...args),
+  },
+}))
+
+function createMockContext(): AppContextValue {
+  return {
+    instancesLoaded: true,
+    instances: [{name: '舰R', status: 'stopped', serial: '', server: 'cn'}],
+    refresh: async () => {},
+    t: (key: string) => key,
+    ui: (key, params) => translateUi('zh-CN', key, params),
+    notify: () => {},
+    previewEnabled: false,
+    setPreviewEnabled: () => {},
+    theme: 'modern-light',
+    setTheme: () => {},
+    material: 'glass',
+    setMaterial: () => {},
+    resolvedMode: 'light',
+    customPalettes: [],
+    saveCustomPalette: () => {},
+    deleteCustomPalette: () => {},
+    language: 'zh-CN',
+    setLanguage: () => {},
+  }
+}
+
+describe('Statistics 统计页', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mockRequest.mockReset()
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'warship.stats.overview') {
+        return {
+          latest: {
+            fuel: 3200000, ammo: 3700000, steel: 3400000, bauxite: 3900000,
+            precision: 'approx', source: 'home_header', recordedAt: '2026-12-23T01:00:00Z',
+            display: {fuel: '~3.2M', ammo: '~3.7M', steel: '~3.4M', bauxite: '~3.9M'},
+          },
+          resources: [
+            {name: 'Fuel', label: '油料', value: 3200000, display: '~3.2M', precision: 'approx', record: '2026-12-23T01:00:00Z'},
+            {name: 'Ammo', label: '弹药', value: 3700000, display: '~3.7M', precision: 'approx', record: '2026-12-23T01:00:00Z'},
+            {name: 'Steel', label: '钢材', value: 3400000, display: '~3.4M', precision: 'approx', record: '2026-12-23T01:00:00Z'},
+            {name: 'Bauxite', label: '铝材', value: 3900000, display: '~3.9M', precision: 'approx', record: '2026-12-23T01:00:00Z'},
+          ],
+          today: {count: 2, greatCount: 2, greatRate: 100, fuel: 369, ammo: 309, steel: 140, bauxite: 98, total: 916},
+          last24h: {count: 2, greatCount: 2, greatRate: 100, fuel: 369, ammo: 309, steel: 140, bauxite: 98, total: 916},
+          delta: {fuel: 200000, ammo: 100000, steel: 200000, bauxite: 100000},
+          series: [
+            {time: '2026-12-22T01:00:00Z', fuel: 3000000, ammo: 3600000, steel: 3200000, bauxite: 3800000, precision: 'approx'},
+            {time: '2026-12-23T01:00:00Z', fuel: 3200000, ammo: 3700000, steel: 3400000, bauxite: 3900000, precision: 'approx'},
+          ],
+          exactDetailSupported: false,
+        }
+      }
+      if (method === 'warship.stats.expeditions') {
+        return {
+          summary: {count: 2, greatCount: 2, greatRate: 100, fuel: 369, ammo: 309, steel: 140, bauxite: 98, total: 916},
+          daily: [{date: '2026-12-23', count: 2, greatCount: 2, fuel: 369, ammo: 309, steel: 140, bauxite: 98, total: 916}],
+          records: [
+            {id: 1, time: '2026-12-23T01:00:00Z', date: '2026-12-23', expeditionId: '2-1', chapter: 2, slot: 1, name: '护航任务', greatSuccess: true, fuel: 264, ammo: 309, steel: 35, bauxite: 35, total: 643},
+          ],
+          totalRecords: 1,
+          expeditionOptions: [{id: '2-1', name: '护航任务', count: 1}],
+        }
+      }
+      if (method === 'warship.stats.refreshExact') {
+        return {
+          reading: {fuel: 3306389, ammo: 3770196, steel: 3539236, bauxite: 3992941, precision: 'exact', source: 'resource_detail'},
+          overview: {instance: '舰R', revision: 'r1', status: 'stopped', tasks: [], resources: [], emulator: {}},
+        }
+      }
+      return {
+        mode: 'normal',
+        extraBonus: 1,
+        multiplier: 1,
+        actual24hSummary: {count: 1, greatCount: 1, greatRate: 100, fuel: 264, ammo: 309, steel: 35, bauxite: 35, total: 643},
+        actual24h: [
+          {expeditionId: '2-1', chapter: 2, slot: 1, name: '护航任务', count: 1, greatCount: 1, greatRate: 100, fuel: 264, ammo: 309, steel: 35, bauxite: 35, total: 643, avgFuel: 264, avgAmmo: 309, avgSteel: 35, avgBauxite: 35, avgTotal: 643},
+        ],
+        hourly24: [
+          {hour: '12-23 01:00', label: '01:00', count: 1, greatCount: 1, fuel: 264, ammo: 309, steel: 35, bauxite: 35, total: 643},
+        ],
+        activeExpeditions: {expeditionIds: ['2-1'], updatedAt: '2026-12-23T01:00:00Z'},
+        calibratedCount: 1,
+        totalCatalogCount: 37,
+        theory24h: [
+          {
+            expeditionId: '10-1', chapter: 10, slot: 1, name: '前沿侦测任务', durationMinutes: 360, runsPer24h: 4,
+            baseFuel: 120, baseAmmo: 0, baseSteel: 600, baseBauxite: 400,
+            dailyFuel: 480, dailyAmmo: 0, dailySteel: 2400, dailyBauxite: 1600, dailyTotal: 4480,
+            calibrated: false, actualCount: 0, actualGreatCount: 0, actualGreatRate: 0,
+            actualFuel: 0, actualAmmo: 0, actualSteel: 0, actualBauxite: 0, actualTotal: 0, achievementRate: 0,
+            observedCount: 0, observedAvgFuel: null, observedAvgAmmo: null, observedAvgSteel: null, observedAvgBauxite: null,
+            observedAvgTotal: null, observed24hEstimate: null,
+          },
+          {
+            expeditionId: '2-1', chapter: 2, slot: 1, name: '护航任务', durationMinutes: 120, runsPer24h: 12,
+            baseFuel: 150, baseAmmo: 175, baseSteel: 20, baseBauxite: 20,
+            dailyFuel: 1800, dailyAmmo: 2100, dailySteel: 240, dailyBauxite: 240, dailyTotal: 4380,
+            calibrated: true, actualCount: 1, actualGreatCount: 1, actualGreatRate: 100,
+            actualFuel: 264, actualAmmo: 309, actualSteel: 35, actualBauxite: 35, actualTotal: 643, achievementRate: 14.7,
+            observedCount: 1, observedAvgFuel: 264, observedAvgAmmo: 309, observedAvgSteel: 35, observedAvgBauxite: 35,
+            observedAvgTotal: 643, observed24hEstimate: 7716,
+          },
+        ],
+      }
+    })
+  })
+
+  afterEach(cleanup)
+
+  it('展示四项资源汇总、每日流水及 24h 理论/实测排行', async () => {
+    render(
+      <AppContext.Provider value={createMockContext()}>
+        <MemoryRouter initialEntries={['/i/%E8%88%B0R/statistics']}>
+          <Routes>
+            <Route path="/i/:instance/statistics" element={<Statistics />}/>
+          </Routes>
+        </MemoryRouter>
+      </AppContext.Provider>
+    )
+
+    expect(await screen.findByText('今日远征收益')).toBeTruthy()
+    expect(screen.getByText('~3.2M')).toBeTruthy()
+    expect(screen.getAllByText('+916').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('tab', {name: '每日汇总与单次流水'}))
+    expect(await screen.findByText('2-1 护航任务')).toBeTruthy()
+    expect(screen.getAllByText('大成功').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('tab', {name: '各远征 24h 总收益'}))
+    expect(await screen.findByText('10-1 前沿侦测任务')).toBeTruthy()
+    expect(screen.getByText('已校准')).toBeTruthy()
+    expect(screen.getByText('4 队远征组合 24 小时总收益计算器（已选 1 / 4）')).toBeTruthy()
+
+    // Select 10-1 into the 4-squad calculator -> 4380 + 4480 = +8,860
+    fireEvent.click(screen.getByRole('checkbox', {name: '选择 10-1 前沿侦测任务'}))
+    expect(screen.getByText('4 队远征组合 24 小时总收益计算器（已选 2 / 4）')).toBeTruthy()
+    expect(screen.getByText('+8,860')).toBeTruthy()
+
+    // Switch filter to actual-only
+    fireEvent.click(screen.getByRole('button', {name: '仅实测 (1)'}))
+    expect(screen.queryByRole('checkbox', {name: '选择 10-1 前沿侦测任务'})).toBeNull()
+    fireEvent.click(screen.getByRole('button', {name: '全部 (2)'}))
+
+    fireEvent.click(screen.getByRole('button', {name: '大成功 (1.5×)'}))
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith('warship.stats.expedition24h', {
+        instance: '舰R',
+        mode: 'great',
+        extra_bonus: 1,
+      })
+    })
+
+    fireEvent.click(screen.getByRole('button', {name: '读取精确库存'}))
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith('warship.stats.refreshExact', {instance: '舰R'})
+    })
+  })
+})

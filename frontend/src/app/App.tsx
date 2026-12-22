@@ -10,7 +10,7 @@ import { getLayout, subscribeLayout } from './layout'
 import {NavHandle} from './NavHandle'
 import {TabBarResizeHandle} from './TabBarResizeHandle'
 import {SidebarResizeHandle} from './SidebarResizeHandle'
-import { Bug, ArrowRight, Camera, CirclePause, CirclePlay, Download, FileJson, Images, LayoutDashboard, ListChecks, LoaderCircle, Menu, MonitorSmartphone, Palette, Settings2, WifiOff, X } from 'lucide-react'
+import { Bug, ArrowRight, Camera, ChartNoAxesCombined, CirclePause, CirclePlay, Download, FileJson, Images, LayoutDashboard, ListChecks, LoaderCircle, Menu, MonitorSmartphone, Palette, Settings2, WifiOff, X } from 'lucide-react'
 import { api } from '../api/client'
 import { editor } from '../config/editors'
 import {bulkAction, bulkTargets} from './instanceBulk'
@@ -54,7 +54,7 @@ import type { NavigationProps, ShellProps } from '../themes/definition'
 const PRIMARY_NAV_PATHS = ['/errors', '/updater', '/interface', '/settings']
 const SETUP_PATH = '/setup'
 /* 舰R助手的设备与工具页（/i/:instance/ 之后的路径）。 */
-const WARSHIP_TITLES: Record<string, string> = {'device': '设备', 'tools/capture': '采集', 'tools/rules': '识别规则', 'tools/samples': '样本', 'tools/import': '配置导入'}
+const WARSHIP_TITLES: Record<string, string> = {'statistics': '资源统计', 'device': '设备', 'tools/capture': '采集', 'tools/rules': '识别规则', 'tools/samples': '样本', 'tools/import': '配置导入'}
 
 function ModernNavigation({instance, onNavigate, updateAvailable}: NavigationProps) {
   const {ui} = useApp()
@@ -62,6 +62,7 @@ function ModernNavigation({instance, onNavigate, updateAvailable}: NavigationPro
   return <nav className="primary-nav" data-apu-component="navigation" aria-label={ui('nav.primary')}>
     {instance ? <>
       <NavLink to={base + '/overview'} onClick={onNavigate}><LayoutDashboard size={17}/>{ui('nav.overview')}</NavLink>
+      <NavLink to={base + '/statistics'} onClick={onNavigate}><ChartNoAxesCombined size={17}/>资源统计</NavLink>
       <NavLink to={base + '/device'} onClick={onNavigate}><MonitorSmartphone size={17}/>设备</NavLink>
       <details className="warship-tools-nav">
         <summary>工具</summary>

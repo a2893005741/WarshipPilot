@@ -98,13 +98,16 @@ export function ResourceCards({resources, selected}: {resources: Resource[]; sel
     const showLimit = typeof limit === 'number' && limit > 0
     const showTotal = !!recorded && !showLimit && resource?.name === 'ActionPoint' && typeof resource.value === 'number' && typeof total === 'number' && Number.isFinite(total) && total >= resource.value
     const value = resource?.value
-    const currentText = recorded && value != null ? value.toLocaleString() : '—'
+    const currentText = recorded && resource?.display ? resource.display : recorded && value != null ? value.toLocaleString() : '—'
     const totalText = showTotal ? (total as number).toLocaleString() : undefined
     // 总行动力优先时总量与当前值互换；行动力以外的字段不受影响。
     const displayValue = prefs.totalFirst && totalText ? totalText : currentText
     const suffix = prefs.totalFirst && totalText ? currentText : recorded && showLimit ? limit.toLocaleString() : totalText
     const record = recordText(resource?.record)
-    const foot = recorded ? (record.stale ? ui('resource.recordedTooOld') : record.text) : ui('resource.waitingSync')
+    const timeLabel = record.stale ? ui('resource.recordedTooOld') : record.text
+    const foot = recorded
+      ? (resource?.precision === 'approx' && timeLabel ? `${timeLabel} · 港区近似` : timeLabel)
+      : ui('resource.waitingSync')
     const iconSrc = prefs.dogIcon ? actionPointDogIcon(resource) : undefined
     return {key, index, label, displayValue, suffix, foot, iconSrc}
   })

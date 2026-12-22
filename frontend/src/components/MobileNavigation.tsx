@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Dialog } from 'radix-ui'
-import { Bug, Camera, Download, FileJson, Images, LayoutDashboard, ListChecks, Menu, MonitorSmartphone, Palette, Settings2, X } from 'lucide-react'
+import { Bug, Camera, ChartNoAxesCombined, Download, FileJson, Images, LayoutDashboard, ListChecks, Menu, MonitorSmartphone, Palette, Settings2, X } from 'lucide-react'
 import { useApp } from '../app/context'
 import { TaskNavTree } from './TaskNavTree'
 
@@ -26,7 +26,7 @@ export function MobileNavigation({instance, menu, onMenuChange, updateAvailable}
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
   }, [onMenuChange])
-  const moreActive = !instance || pathname.includes('/tools/') || pathname.endsWith('/errors')
+  const moreActive = !instance || pathname.endsWith('/statistics') || pathname.includes('/tools/') || pathname.endsWith('/errors')
   return <>
     <nav className="mobile-bottom-nav" aria-label="手机导航">
       {current && <NavLink to={`${base}/overview`} onClick={close}><LayoutDashboard size={21}/><span>总览</span></NavLink>}
@@ -49,6 +49,7 @@ export function MobileNavigation({instance, menu, onMenuChange, updateAvailable}
           </div>
           {menu === 'tasks' && current ? <TaskNavTree onNavigate={close}/> : <nav className="primary-nav mobile-more-links" aria-label="更多功能">
             {current && <>
+              <NavLink to={`${base}/statistics`} onClick={close}><ChartNoAxesCombined size={20}/>资源统计</NavLink>
               <NavLink to={`${base}/tools/capture`} onClick={close}><Camera size={20}/>画面采集</NavLink>
               <NavLink to={`${base}/tools/rules`} onClick={close}><ListChecks size={20}/>识别规则</NavLink>
               <NavLink to={`${base}/tools/samples`} onClick={close}><Images size={20}/>样本管理</NavLink>

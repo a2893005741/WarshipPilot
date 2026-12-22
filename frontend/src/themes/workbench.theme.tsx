@@ -66,8 +66,7 @@ export function TopNavigation({instance, onNavigate, announcementUnread, updateA
     {instance && <>
       <NavLink to={`${base}/overview`} onClick={onNavigate}>{ui('nav.overview')}</NavLink>
       <NavLink to={`${base}/statistics`} onClick={onNavigate}>{ui('nav.statistics')}</NavLink>
-      <NavLink to={`${base}/resources`} onClick={onNavigate}>{ui('nav.resources')}</NavLink>
-      <NavLink to={`${base}/stock-exchange`} onClick={onNavigate}>{ui('stock.name')}</NavLink>
+      <NavLink to={`${base}/device`} onClick={onNavigate}>设备</NavLink>
     </>}
     <NavLink to="/errors" onClick={onNavigate}>{ui('errors.title')}</NavLink>
     <NavLink to="/announcement" onClick={onNavigate}>{ui('nav.announcement')}{announcementUnread && <span className="text-xs" aria-label={ui('nav.newBadge')}>●</span>}</NavLink>

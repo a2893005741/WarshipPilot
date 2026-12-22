@@ -69,8 +69,10 @@ class WarshipService:
         order = {'running': 0, 'pending': 1, 'waiting': 2}
         rows.sort(key=lambda row: (order[row['state']], row['nextRun']))
         device = self.runtime.device_state()
+        stats = getattr(self.runtime, 'stats', None)
+        resources = stats.latest_resources() if stats is not None else []
         return {'instance': INSTANCE, 'revision': self.config.revision(), 'status': self.status(), 'tasks': rows,
-                'resources': [],
+                'resources': resources,
                 'emulator': {'Serial': self.runtime.serial or '', 'Status': self.runtime.status,
                              'ScreenshotMethod': device['screenshot_method'],
                              'ControlMethod': device['control_method']}}
@@ -93,6 +95,43 @@ class WarshipService:
     def run_now(self, instance, task):
         self.check(instance)
         return self.config.run_now(task)
+
+    # --- warship statistics ---------------------------------------------------------------
+    def _require_stats(self):
+        stats = getattr(self.runtime, 'stats', None)
+        if stats is None:
+            raise ApiError('UNAVAILABLE', '统计服务未初始化')
+        return stats
+
+    def stats_overview(self, instance=INSTANCE, days=30):
+        self.check(instance)
+        return self._require_stats().overview_stats(days=days)
+
+    def stats_expeditions(self, instance=INSTANCE, days=30, expedition_id=None, date=None, offset=0, limit=50):
+        self.check(instance)
+        return self._require_stats().expedition_stats(
+            days=days,
+            expedition_id=expedition_id,
+            date=date,
+            offset=offset,
+            limit=limit,
+        )
+
+    def stats_expedition_24h(self, instance=INSTANCE, mode='normal', extra_bonus=1.0):
+        self.check(instance)
+        return self._require_stats().expedition_24h_stats(mode=mode, extra_bonus=extra_bonus)
+
+    def stats_refresh_exact(self, instance=INSTANCE):
+        self.check(instance)
+        self._require_stats()
+        sampler = getattr(self.runtime, 'sample_exact_resources', None)
+        if sampler is None:
+            raise ApiError('UNSUPPORTED', '当前运行时不支持主动读取精确库存')
+        try:
+            reading = sampler()
+        except (ValueError, RuntimeError) as exc:
+            raise ApiError('FAILED', str(exc)) from exc
+        return {'reading': reading, 'overview': self.overview(instance)}
 
     # --- logs / preview ----------------------------------------------------------------
     def logs(self, instance, after=0):

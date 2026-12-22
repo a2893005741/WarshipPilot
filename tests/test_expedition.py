@@ -10,6 +10,7 @@ import numpy as np
 
 from module.expedition import expedition as exp
 from module.expedition.expedition import Expedition
+from module.stats.store import StatsStore
 from module.ui import assets
 from module.ui.navigation import GameStuckError
 from module.vision.color import to_screen
@@ -105,6 +106,49 @@ class FlowTest(unittest.TestCase):
             ('list2', slot_name(387)), ('result', '点击继续'), ('dialog', '继续远征-确认'),
             ('list1', slot_name(280)), ('result1', '点击继续'), ('dialog1', '继续远征-确认'),
             ('list0', '返回')])
+
+    def test_synthetic_result_screen_does_not_record_false_rewards(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        store = StatsStore(tmp)
+        self.addCleanup(store.close)
+        device = self.game()
+        result = task(device, stats=store).run()
+        self.assertEqual(result.collected, 2)
+        self.assertEqual(result.rewards, [])
+        self.assertEqual(store.expedition_stats()['summary']['count'], 0)
+
+    def test_samples_exact_resource_detail_popup_when_enabled(self):
+        from module.stats import ocr as stats_ocr
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        store = StatsStore(tmp)
+        self.addCleanup(store.close)
+
+        detail_crop = cv2.cvtColor(
+            cv2.imdecode(np.fromfile(ROOT / 'tests/fixtures/stats/resource-detail-panel.png', np.uint8), cv2.IMREAD_COLOR),
+            cv2.COLOR_BGR2RGB,
+        )
+        popup = home(False).copy()
+        popup[48:250, 580:1060] = detail_crop
+        buttons = dict(BUTTONS)
+        buttons['资源栏'] = stats_ocr.HOME_RESOURCE_CLICK_POS
+        buttons['关闭详情'] = stats_ocr.RESOURCE_DETAIL_CLOSE_POS
+        device = ScriptedDevice(
+            {'home': home(False), 'popup': popup},
+            {('home', '资源栏'): 'popup', ('popup', '关闭详情'): 'home'},
+            'home',
+            buttons,
+        )
+        task(device, stats=store, sample_exact=True).run()
+        resources = store.latest_resources()
+        self.assertEqual([(r['name'], r['value'], r['precision']) for r in resources], [
+            ('Fuel', 3306389, 'exact'),
+            ('Ammo', 3770196, 'exact'),
+            ('Steel', 3539236, 'exact'),
+            ('Bauxite', 3992941, 'exact'),
+        ])
+        self.assertEqual(device.clicks, [('home', '资源栏'), ('popup', '关闭详情')])
 
     def test_no_redeploy_cancels_dialog(self):
         device = self.game()
@@ -227,6 +271,25 @@ class SurveyTest(unittest.TestCase):
         result = task(device).run()
         self.assertEqual((result.remaining, device.clicks), (None, []))
 
+    def test_survey_records_active_expeditions_into_stats_store(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        store = StatsStore(tmp)
+        self.addCleanup(store.close)
+
+        ch1 = chapter(1, 'mixed')
+        tile1 = cv2.cvtColor(cv2.imdecode(np.fromfile(ROOT / 'tests/fixtures/expedition/tile-ch1.png', np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        ch1[360:432, 20:294] = tile1
+        ch3 = chapter(3, 'single')
+        tile3 = cv2.cvtColor(cv2.imdecode(np.fromfile(ROOT / 'tests/fixtures/expedition/tile-ch3.png', np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        ch3[360:432, 20:294] = tile3
+
+        screens = {'home': home(False), 'ch1': ch1, 'ch3': ch3}
+        t = {('home', '出征'): 'ch1', ('ch1', '下一章'): 'ch3', ('ch3', '返回'): 'home'}
+        device = ScriptedDevice(screens, t, 'home', BUTTONS)
+        task(device, survey=True, stats=store).run()
+        self.assertEqual(store.get_active_expeditions()['expeditionIds'], ['1-3', '3-1'])
+
 
 MIXED, SINGLE, SHORT = 2 * 3600 + 57 * 60 + 22, 4 * 3600 + 56 * 60 + 48, 59 * 60 + 16
 
@@ -327,12 +390,20 @@ RECORDED = {'home+': 'nav-sortie.png', 'list': 'expedition-running.png', 'result
 @unittest.skipUnless(all((ROOT / 'evidence' / f).exists() for f in RECORDED.values()), 'local evidence frames not present')
 class RecordedFlowTest(unittest.TestCase):
     def test_one_collection_on_real_frames(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        store = StatsStore(tmp)
+        self.addCleanup(store.close)
         screens = {k: load(v) for k, v in RECORDED.items()}
         t = {('home+', '出征'): 'list', ('list', slot_name(387)): 'result', ('result', '点击继续'): 'dialog',
              ('dialog', '继续远征-确认'): 'list0', ('list0', '返回'): 'home'}
         device = ScriptedDevice(screens, t, 'home+', BUTTONS)
-        result = task(device).run()
+        result = task(device, stats=store).run()
         self.assertEqual((result.collected, result.redeployed), (1, 1))
+        self.assertEqual(len(result.rewards), 1)
+        self.assertEqual((result.rewards[0]['fuel'], result.rewards[0]['ammo'],
+                          result.rewards[0]['steel'], result.rewards[0]['bauxite']),
+                         (264, 309, 35, 35))
         self.assertEqual([c[1] for c in device.clicks],
                          ['出征', slot_name(387), '点击继续', '继续远征-确认', '返回'])
 

@@ -68,7 +68,7 @@ export interface OpsiSimulatorStatus {
 }
 interface ScheduledTask { name: string; nextRun: string; pending: boolean; state: 'running' | 'pending' | 'waiting' }
 /** 仪表盘的一项资源：名称、当前值与可选上限。 */
-export interface Resource { name: string; label: string; value: number | null; limit?: number; total?: number | null; record?: string }
+export interface Resource { name: string; label: string; value: number | null; limit?: number; total?: number | null; record?: string; display?: string; precision?: 'exact' | 'approx' }
 /** 运行总览数据：实例状态、任务队列、资源与模拟器信息。 */
 export interface Overview {
   instance: string; revision: string; status: Status; tasks: ScheduledTask[]
@@ -275,6 +275,13 @@ export interface Results {
   'updater.cancel': {accepted: boolean}
   'system.ping': {pong: boolean}
   'warship.httpKey': {key: string}
+  'warship.stats.overview': WarshipStatsOverview
+  'warship.stats.expeditions': WarshipStatsExpeditions
+  'warship.stats.expedition24h': WarshipStatsExpedition24h
+  'warship.stats.refreshExact': {
+    reading: {fuel: number; ammo: number; steel: number; bauxite: number; precision: 'exact'; source: string}
+    overview: Overview
+  }
   'auth.login': {authenticated: boolean}
   'events.subscribe': {topics: string[]; instance: string | null}
   'schema.get': Schema
@@ -339,4 +346,74 @@ export interface AccountStatus {
   initialized: boolean; enabled: boolean; unlocked: boolean; tpm_bound: boolean
   profiles?: Array<{id: string; label: string; users: Array<{uid: string; name: string}>}>
   selected?: string | null
+}
+
+/** 舰R资源快照与远征聚合总览。 */
+export interface WarshipResourceTotals {
+  count: number; greatCount: number; greatRate: number
+  fuel: number; ammo: number; steel: number; bauxite: number; total: number
+}
+export interface WarshipStatsOverview {
+  latest: {
+    fuel: number; ammo: number; steel: number; bauxite: number
+    precision: 'exact' | 'approx'; source: string; recordedAt: string
+    display: {fuel: string; ammo: string; steel: string; bauxite: string}
+  } | null
+  resources: Resource[]
+  today: WarshipResourceTotals
+  last24h: WarshipResourceTotals
+  delta: {fuel: number; ammo: number; steel: number; bauxite: number}
+  series: Array<{time: string; fuel: number; ammo: number; steel: number; bauxite: number; precision: 'exact' | 'approx'}>
+  exactDetailSupported: boolean
+}
+export interface WarshipExpeditionDaily {
+  date: string; count: number; greatCount: number
+  fuel: number; ammo: number; steel: number; bauxite: number; total: number
+}
+export interface WarshipExpeditionRecord {
+  id: number; time: string; date: string; expeditionId: string; chapter: number; slot: number; name: string
+  greatSuccess: boolean; fuel: number; ammo: number; steel: number; bauxite: number; total: number
+}
+export interface WarshipStatsExpeditions {
+  summary: WarshipResourceTotals
+  daily: WarshipExpeditionDaily[]
+  records: WarshipExpeditionRecord[]
+  totalRecords: number
+  expeditionOptions: Array<{id: string; name: string; count: number}>
+}
+export interface WarshipExpedition24hActual {
+  expeditionId: string; chapter: number; slot: number; name: string
+  count: number; greatCount: number; greatRate: number
+  fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  avgFuel: number; avgAmmo: number; avgSteel: number; avgBauxite: number; avgTotal: number
+}
+export interface WarshipExpeditionHourly24 {
+  hour: string; label: string; count: number; greatCount: number
+  fuel: number; ammo: number; steel: number; bauxite: number; total: number
+}
+export interface WarshipExpedition24hTheory {
+  expeditionId: string; chapter: number; slot: number; name: string
+  durationMinutes: number; runsPer24h: number
+  baseFuel: number; baseAmmo: number; baseSteel: number; baseBauxite: number
+  dailyFuel: number; dailyAmmo: number; dailySteel: number; dailyBauxite: number; dailyTotal: number
+  calibrated: boolean
+  actualCount: number; actualGreatCount: number; actualGreatRate: number
+  actualFuel: number; actualAmmo: number; actualSteel: number; actualBauxite: number; actualTotal: number
+  achievementRate: number
+  observedCount: number
+  observedAvgFuel: number | null; observedAvgAmmo: number | null
+  observedAvgSteel: number | null; observedAvgBauxite: number | null
+  observedAvgTotal: number | null; observed24hEstimate: number | null
+}
+export interface WarshipStatsExpedition24h {
+  mode: 'normal' | 'great'
+  extraBonus: number
+  multiplier: number
+  actual24hSummary: WarshipResourceTotals
+  actual24h: WarshipExpedition24hActual[]
+  hourly24: WarshipExpeditionHourly24[]
+  activeExpeditions: {expeditionIds: string[]; updatedAt: string | null}
+  calibratedCount: number
+  totalCatalogCount: number
+  theory24h: WarshipExpedition24hTheory[]
 }

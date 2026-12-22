@@ -53,5 +53,15 @@
     "file": "expedition_continue.png",
     "source": "live confirmation of original-script page path",
     "evidence": "expedition-list-after-collect.png"
+  },
+  "resource_detail_title": {
+    "box": [
+      642,
+      63,
+      716,
+      86
+    ],
+    "file": "resource-detail-title.png",
+    "source": "live confirmation of 港区资源产量详情弹窗"
   }
 }

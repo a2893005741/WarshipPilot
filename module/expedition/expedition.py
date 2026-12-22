@@ -114,11 +114,12 @@ class ExpeditionResult:
     unreadable: int = 0      # running countdowns that could not be read
     chapters: list = field(default_factory=list)  # per chapter: (seconds, unreadable)
     mode: str = ''           # full walk / partial re-read / memory only
+    rewards: list = field(default_factory=list)  # recorded expedition reward dicts
 
 
 class Expedition(UI):
     def __init__(self, device, redeploy=True, timeout=600, survey=True, survey_dir=None, memory_file=None,
-                 clock=None, **kwargs):
+                 clock=None, stats=None, sample_exact=False, **kwargs):
         super().__init__(device, **kwargs)
         self.redeploy = redeploy
         self.timeout = timeout
@@ -126,6 +127,8 @@ class Expedition(UI):
         self.survey_dir = survey_dir
         self.memory = TimerMemory.load(memory_file) if memory_file else None
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.stats = stats
+        self.sample_exact = sample_exact
         self.collected_keys = []
 
     def step_chapter(self, button, image):
@@ -177,6 +180,42 @@ class Expedition(UI):
         except OSError as exc:
             log.warning('survey frame not saved: %s', exc)
 
+    def _calibrate_chapter_frame(self, image) -> list[str]:
+        """Calibrate catalog durations/rewards from a settled chapter page and list running IDs."""
+        if self.stats is None:
+            return []
+        try:
+            from module.stats.catalog import get_expedition
+            from module.stats.ocr import scan_expedition_chapter
+            scan = scan_expedition_chapter(image)
+            if scan is None:
+                return []
+            chapter = scan['chapter']
+            running = []
+            for item in scan['slots']:
+                slot_num = item['slot']
+                spec = get_expedition(chapter, slot_num)
+                exp_id = spec.id if spec else f'{chapter}-{slot_num}'
+                if item['state'] == 'running':
+                    running.append(exp_id)
+                dur = item['duration_minutes']
+                rew = item['rewards']
+                needs_dur = dur is not None and (spec is None or dur != spec.duration_minutes)
+                needs_rew = rew is not None and (spec is None or rew != (spec.fuel, spec.ammo, spec.steel, spec.bauxite))
+                if needs_dur or needs_rew:
+                    self.stats.upsert_expedition_override(
+                        exp_id,
+                        duration_minutes=dur if needs_dur else None,
+                        fuel=rew[0] if needs_rew else None,
+                        ammo=rew[1] if needs_rew else None,
+                        steel=rew[2] if needs_rew else None,
+                        bauxite=rew[3] if needs_rew else None,
+                    )
+            return running
+        except Exception as exc:
+            log.warning('expedition chapter calibration skipped: %s', exc)
+            return []
+
     def survey_chapters(self, image):
         """Read every chapter's countdowns, first to last.
 
@@ -193,16 +232,23 @@ class Expedition(UI):
         else:
             raise GameStuckError('远征章节列表无法回到第一章')
         walked = []
+        active_ids = []
         for _ in range(MAX_CHAPTERS):
             if collectable_slot(image) is not None:
                 return None
             found, missed = countdown.running(image)
             walked.append((chapter_key(chapter_signature(image)), found, missed))
+            active_ids.extend(self._calibrate_chapter_frame(image))
             self.keep_survey_frame(len(walked), image)
             image, moved = self.step_chapter(CHAPTER_NEXT, image)
             if self.get_current_page(self.frame) != '出征-远征':
                 return None
             if not moved:
+                if self.stats is not None:
+                    try:
+                        self.stats.set_active_expeditions(active_ids, updated_at=self.clock())
+                    except Exception as exc:
+                        log.warning('active expedition state save skipped: %s', exc)
                 return walked
         raise GameStuckError('远征章节数量超出预期，停止翻页')
 
@@ -278,6 +324,122 @@ class Expedition(UI):
             if self.get_current_page(self.screenshot()) != '港区':
                 return
 
+    def _identify_slot_target(self, image, slot_num: int) -> tuple[int, int]:
+        """Identify (chapter, slot) on 出征-远征 before tapping collect."""
+        try:
+            from module.stats.catalog import get_expedition
+            from module.stats.ocr import match_expedition_chapter, read_list_slot_rewards
+            chapter = match_expedition_chapter(image) or 0
+            if chapter and self.stats is not None:
+                base = read_list_slot_rewards(image, slot_num - 1)
+                if base is not None:
+                    spec = get_expedition(chapter, slot_num)
+                    if spec is None or (spec.fuel, spec.ammo, spec.steel, spec.bauxite) != base:
+                        exp_id = spec.id if spec else f'{chapter}-{slot_num}'
+                        self.stats.upsert_expedition_override(
+                            exp_id, fuel=base[0], ammo=base[1], steel=base[2], bauxite=base[3]
+                        )
+            return chapter, slot_num
+        except Exception as exc:
+            log.warning('expedition target identify skipped: %s', exc)
+            return 0, slot_num
+
+    def _record_reward(self, image, target, result: ExpeditionResult):
+        """Read exact rewards from 远征完成 and persist them into stats store."""
+        chapter, slot_num = target if target else (0, 0)
+        try:
+            from module.stats.ocr import is_expedition_reward_page, read_expedition_reward
+            if not is_expedition_reward_page(image):
+                return
+            reading = read_expedition_reward(image)
+            if reading is None:
+                self.sleep(0.25)
+                retry_frame = self.screenshot()
+                if is_expedition_reward_page(retry_frame.image):
+                    reading = read_expedition_reward(retry_frame.image)
+            if reading is None:
+                log.warning('expedition reward numbers unreadable on result screen')
+                return
+            when = self.clock()
+            if self.stats is not None:
+                record = self.stats.record_expedition(
+                    chapter=chapter,
+                    slot=slot_num,
+                    fuel=reading.fuel,
+                    ammo=reading.ammo,
+                    steel=reading.steel,
+                    bauxite=reading.bauxite,
+                    great_success=reading.great_success,
+                    recorded_at=when,
+                )
+            else:
+                record = {
+                    'chapter': chapter,
+                    'slot': slot_num,
+                    'greatSuccess': reading.great_success,
+                    'fuel': reading.fuel,
+                    'ammo': reading.ammo,
+                    'steel': reading.steel,
+                    'bauxite': reading.bauxite,
+                    'total': reading.fuel + reading.ammo + reading.steel + reading.bauxite,
+                }
+            result.rewards.append(record)
+            log.info(
+                'expedition reward %d-%d%s: +%d/%d/%d/%d',
+                chapter, slot_num,
+                ' (great)' if reading.great_success else '',
+                reading.fuel, reading.ammo, reading.steel, reading.bauxite,
+            )
+        except Exception as exc:
+            log.warning('expedition reward record skipped: %s', exc)
+
+    def _maybe_sample_exact_resources(self, result: ExpeditionResult):
+        """Optionally tap 港区 resource bar to sample exact integer balances before returning."""
+        if not self.sample_exact or self.stats is None:
+            return
+        try:
+            now = self.clock()
+            age = self.stats.last_exact_age_seconds(now)
+            if result.collected == 0 and age is not None and age < 900:
+                return
+            from module.stats.ocr import (
+                HOME_RESOURCE_CLICK_POS,
+                RESOURCE_DETAIL_CLOSE_POS,
+                is_resource_detail_popup,
+                read_resource_detail_exact,
+            )
+            self.device.click(*HOME_RESOURCE_CLICK_POS)
+            reading = None
+            for _ in range(12):
+                self.sleep(0.25)
+                frame = self.screenshot()
+                if is_resource_detail_popup(frame.image):
+                    reading = read_resource_detail_exact(frame.image)
+                    if reading is not None:
+                        break
+            if reading is not None:
+                self.stats.record_snapshot(
+                    reading.fuel,
+                    reading.ammo,
+                    reading.steel,
+                    reading.bauxite,
+                    precision='exact',
+                    source='resource_detail',
+                    raw_texts=reading.raw_texts,
+                    recorded_at=self.clock(),
+                    min_interval_seconds=0,
+                )
+                log.info('exact home resources recorded: %d/%d/%d/%d',
+                         reading.fuel, reading.ammo, reading.steel, reading.bauxite)
+            self.device.click(*RESOURCE_DETAIL_CLOSE_POS)
+            for _ in range(8):
+                self.sleep(0.25)
+                frame = self.screenshot()
+                if not is_resource_detail_popup(frame.image):
+                    break
+        except Exception as exc:
+            log.warning('exact resource detail sampling skipped: %s', exc)
+
     def run(self):
         result = self.result = ExpeditionResult()  # live view for the runner
         deadline = Timer(self.timeout).start()
@@ -285,6 +447,7 @@ class Expedition(UI):
         last_action, repeats = None, 0
         empty_visits = 0     # 远征 page with nothing to collect while 港区 still shows the badge
         pending = False      # a slot was tapped, its result screen not seen yet
+        pending_target = None  # (chapter, slot) for the pending collection
         settled = False      # waited once on the current 远征 list (original: delay 1000)
         while True:
             if deadline.reached():
@@ -308,12 +471,14 @@ class Expedition(UI):
             elif page == '港区':
                 finished = color.cmp_points(image, FINISHED_BADGE, 0.9)
                 if not finished and (not self.survey or result.remaining is not None):
+                    self._maybe_sample_exact_resources(result)
                     log.info('no finished expedition; collected %d, remaining %s', result.collected, result.remaining)
                     return result
                 if not finished and not self.collected_keys and self.memory is not None:
                     now = self.clock()
                     if self.memory.usable(now) and not self.memory.overdue(now):
                         self.from_memory(now, 'memory')  # nothing changed since the last reading
+                        self._maybe_sample_exact_resources(result)
                         return result
                 if finished and empty_visits >= 2:
                     raise GameStuckError('港区仍显示远征完成，但各章节都没有可收取的远征')
@@ -335,7 +500,9 @@ class Expedition(UI):
                     # The game moves on to the next finished chapter by itself;
                     # remember this one to re-read its new countdown afterwards.
                     self.collected_keys.append(chapter_key(chapter_signature(image)))
-                    self.click(assets.Button('收取奖励', slot, SLOT_Y, '收远征', jitter=3), f'槽位{SLOTS.index(slot) + 1}')
+                    slot_num = SLOTS.index(slot) + 1
+                    pending_target = self._identify_slot_target(image, slot_num)
+                    self.click(assets.Button('收取奖励', slot, SLOT_Y, '收远征', jitter=3), f'槽位{slot_num}')
                     pending = True
                     action = ('出征-远征', slot)
                 elif self.survey and result.remaining is None:
@@ -351,7 +518,9 @@ class Expedition(UI):
             elif page in RESULT_PAGES:
                 if pending:
                     result.collected += 1
+                    self._record_reward(image, pending_target, result)
                     pending = False
+                    pending_target = None
                     empty_visits = 0
                 self.click(assets.CONTINUE, page)
                 action = (page, '继续')
