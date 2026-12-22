@@ -32,6 +32,7 @@ def main():
     from module.config.config import Config
     from module.config.migration import migrate
     from module.api.app import create_app
+    from module.api.server import WebServer
     from module.api.update_service import Updater
     from module.config.task_settings import normalize_tasks
     with instance_lock(root):
@@ -76,7 +77,7 @@ def main():
             stop_event=runtime.stop_event)
         runtime.updater.start_auto_check(runtime.stop_event)
         app = create_app(runtime, key, shutdown)
-        server = uvicorn.Server(uvicorn.Config(app, host=host, port=port,
+        server = WebServer(uvicorn.Config(app, host=host, port=port,
             access_log=False, log_config=None, ws='wsproto', timeout_graceful_shutdown=10))
         (root / 'log' / 'console-url.txt').write_text(url, encoding='utf-8')
 
