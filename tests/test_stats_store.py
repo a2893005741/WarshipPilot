@@ -1,6 +1,7 @@
 """Unit tests for StatsStore persistence, aggregations, and 24h expedition analytics."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -48,29 +49,49 @@ class StatsStoreTest(unittest.TestCase):
 
     def test_expedition_daily_pagination_and_24h_aggregation(self):
         now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
-        self.store.record_expedition(2, 1, 264, 309, 35, 35, great_success=True, recorded_at=now - timedelta(hours=2))
-        self.store.record_expedition(3, 2, 105, 0, 105, 63, great_success=True, recorded_at=now - timedelta(hours=5))
-        self.store.record_expedition(3, 2, 50, 0, 50, 30, great_success=False, recorded_at=now - timedelta(hours=30))
+        self.store.record_expedition(
+            2, 1, 264, 309, 35, 35, great_success=True,
+            recorded_at=now - timedelta(hours=2), item_id='ship_blueprint', item_count=1,
+        )
+        self.store.record_expedition(
+            3, 2, 105, 0, 105, 63, great_success=True,
+            recorded_at=now - timedelta(hours=5), item_id='fast_build', item_count=2,
+        )
+        self.store.record_expedition(
+            3, 2, 50, 0, 50, 30, great_success=False,
+            recorded_at=now - timedelta(hours=30),
+        )
+
+        ov = self.store.overview_stats(days=30, now=now)
+        self.assertEqual(ov['last24h']['items'], {'fast_build': 2, 'ship_blueprint': 1})
 
         exp = self.store.expedition_stats(days=30, now=now)
         self.assertEqual(exp['summary']['count'], 3)
         self.assertEqual(exp['summary']['greatCount'], 2)
         self.assertEqual(exp['summary']['fuel'], 419)
         self.assertEqual(exp['summary']['total'], 1046)
+        self.assertEqual(exp['summary']['items'], {'fast_build': 2, 'ship_blueprint': 1})
         self.assertEqual(len(exp['records']), 3)
         self.assertEqual(exp['records'][0]['expeditionId'], '2-1')
+        self.assertEqual((exp['records'][0]['itemId'], exp['records'][0]['itemName'], exp['records'][0]['itemCount']),
+                         ('ship_blueprint', '舰船蓝图', 1))
 
         filtered = self.store.expedition_stats(days=30, expedition_id='3-2', now=now)
         self.assertEqual(filtered['summary']['count'], 2)
+        self.assertEqual(filtered['summary']['items'], {'fast_build': 2})
 
         h24 = self.store.expedition_24h_stats(mode='great', extra_bonus=1.0, now=now)
         self.assertEqual(h24['actual24hSummary']['count'], 2)
         self.assertEqual(h24['actual24hSummary']['total'], 643 + 273)
+        self.assertEqual(h24['actual24hSummary']['items'], {'fast_build': 2, 'ship_blueprint': 1})
         self.assertEqual([item['expeditionId'] for item in h24['actual24h']], ['2-1', '3-2'])
+        self.assertEqual(h24['actual24h'][0]['items'], {'ship_blueprint': 1})
         self.assertEqual(len(h24['theory24h']), len(EXPEDITION_CATALOG))
         row_3_2 = next(item for item in h24['theory24h'] if item['expeditionId'] == '3-2')
         self.assertEqual(row_3_2['actualCount'], 1)
         self.assertEqual(row_3_2['actualTotal'], 273)
+        self.assertEqual(row_3_2['actualItems'], {'fast_build': 2})
+        self.assertEqual(row_3_2['actualItemCount'], 2)
         self.assertEqual(row_3_2['observedCount'], 2)
         self.assertEqual(len(h24['hourly24']), 24)
         self.assertEqual(sum(b['total'] for b in h24['hourly24']), 643 + 273)
@@ -80,14 +101,65 @@ class StatsStoreTest(unittest.TestCase):
         h24_active = self.store.expedition_24h_stats(now=now)
         self.assertEqual(h24_active['activeExpeditions']['expeditionIds'], ['2-1', '3-2', '10-1'])
 
-    def test_override_updates_24h_theory(self):
-        self.store.upsert_expedition_override('10-1', fuel=200, ammo=0, steel=600, bauxite=400)
+    def test_override_updates_24h_theory_and_clear_item(self):
+        self.store.upsert_expedition_override('10-1', fuel=200, ammo=0, steel=600, bauxite=400, item_id='', item_count=0)
         h24 = self.store.expedition_24h_stats(mode='normal')
         self.assertEqual(h24['calibratedCount'], 1)
         row_10_1 = next(item for item in h24['theory24h'] if item['expeditionId'] == '10-1')
         self.assertTrue(row_10_1['calibrated'])
         self.assertEqual(row_10_1['baseFuel'], 200)
         self.assertEqual(row_10_1['dailyFuel'], 800)
+        self.assertEqual(row_10_1['itemId'], '')
+        self.assertEqual(row_10_1['baseItemCount'], 0)
+
+    def test_legacy_sqlite_schema_auto_migration(self):
+        legacy_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(legacy_tmp.cleanup)
+        legacy_root = Path(legacy_tmp.name)
+        db_dir = legacy_root / 'log'
+        db_dir.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(db_dir / 'statistics.sqlite3')
+        conn.executescript(
+            """
+            CREATE TABLE expedition_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recorded_at TEXT NOT NULL,
+                local_date TEXT NOT NULL,
+                expedition_id TEXT NOT NULL,
+                chapter INTEGER NOT NULL,
+                slot INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                great_success INTEGER NOT NULL,
+                fuel INTEGER NOT NULL,
+                ammo INTEGER NOT NULL,
+                steel INTEGER NOT NULL,
+                bauxite INTEGER NOT NULL,
+                total INTEGER NOT NULL
+            );
+            CREATE TABLE expedition_catalog_overrides (
+                expedition_id TEXT PRIMARY KEY,
+                duration_minutes INTEGER,
+                fuel INTEGER,
+                ammo INTEGER,
+                steel INTEGER,
+                bauxite INTEGER,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO expedition_records(recorded_at, local_date, expedition_id, chapter, slot, name, great_success, fuel, ammo, steel, bauxite, total)
+            VALUES('2026-12-22T10:00:00+00:00', '2026-12-22', '2-1', 2, 1, '护航任务', 1, 264, 309, 35, 35, 643);
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        migrated = StatsStore(legacy_root)
+        self.addCleanup(migrated.close)
+        exp = migrated.expedition_stats(days=3650)
+        self.assertEqual(exp['summary']['count'], 1)
+        self.assertEqual((exp['records'][0]['itemId'], exp['records'][0]['itemCount']), ('', 0))
+        migrated.record_expedition(10, 1, 221, 0, 1107, 738, great_success=True, item_id='fast_repair', item_count=4)
+        exp2 = migrated.expedition_stats(days=3650)
+        self.assertEqual(exp2['summary']['items'], {'fast_repair': 4})
 
 
 if __name__ == '__main__':

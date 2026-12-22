@@ -63,5 +63,75 @@
     ],
     "file": "resource-detail-title.png",
     "source": "live confirmation of 港区资源产量详情弹窗"
+  },
+  "expedition_item_ship_blueprint": {
+    "box": [
+      682,
+      348,
+      796,
+      422
+    ],
+    "file": "expedition-items/ship_blueprint.png",
+    "source": "远征结算页舰船蓝图图标模板"
+  },
+  "expedition_item_fast_build": {
+    "box": [
+      682,
+      348,
+      796,
+      422
+    ],
+    "file": "expedition-items/fast_build.png",
+    "source": "远征结算页快速建造工具图标模板"
+  },
+  "expedition_item_fast_repair": {
+    "box": [
+      682,
+      348,
+      796,
+      422
+    ],
+    "file": "expedition-items/fast_repair.png",
+    "source": "远征结算页快速修理工具图标模板"
+  },
+  "expedition_list_item_ship_blueprint": {
+    "box": [
+      948,
+      179,
+      992,
+      219
+    ],
+    "file": "expedition-list-items/ship_blueprint.png",
+    "source": "远征列表页舰船蓝图图标模板"
+  },
+  "expedition_list_item_equipment_blueprint": {
+    "box": [
+      948,
+      464,
+      992,
+      504
+    ],
+    "file": "expedition-list-items/equipment_blueprint.png",
+    "source": "远征列表页装备蓝图图标模板"
+  },
+  "expedition_list_item_fast_repair": {
+    "box": [
+      948,
+      607,
+      992,
+      647
+    ],
+    "file": "expedition-list-items/fast_repair.png",
+    "source": "远征列表页快速修理工具图标模板"
+  },
+  "expedition_list_item_fast_build": {
+    "box": [
+      948,
+      322,
+      992,
+      362
+    ],
+    "file": "expedition-list-items/fast_build.png",
+    "source": "远征列表页快速建造工具图标模板"
   }
 }

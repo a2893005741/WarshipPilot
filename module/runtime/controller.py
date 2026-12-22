@@ -263,13 +263,25 @@ class TaskController:
                     self.runtime.store.event(f'原生任务 · 远征逐章倒计时（{mode}）：' + chapter_summary(result.chapters))
                 rewards = getattr(result, 'rewards', None) or []
                 if rewards:
+                    from module.stats.catalog import ITEM_ORDER, get_item_name
                     sf = sum(r['fuel'] for r in rewards)
                     sa = sum(r['ammo'] for r in rewards)
                     ss = sum(r['steel'] for r in rewards)
                     sb = sum(r['bauxite'] for r in rewards)
                     sg = sum(1 for r in rewards if r.get('greatSuccess'))
+                    item_totals: dict[str, tuple[str, int]] = {}
+                    for r in rewards:
+                        iid = r.get('itemId') or ''
+                        icnt = int(r.get('itemCount') or 0)
+                        if iid and icnt > 0:
+                            iname = r.get('itemName') or get_item_name(iid) or iid
+                            prev = item_totals.get(iid, (iname, 0))
+                            item_totals[iid] = (prev[0] or iname, prev[1] + icnt)
+                    ordered_ids = [k for k in ITEM_ORDER if k in item_totals] + [k for k in item_totals if k not in ITEM_ORDER]
+                    item_summary = '、'.join(f'{item_totals[k][0]}×{item_totals[k][1]}' for k in ordered_ids)
+                    item_suffix = f'；道具：{item_summary}' if item_summary else ''
                     self.runtime.store.event(
-                        f'原生任务 · 远征收益：油+{sf} 弹+{sa} 钢+{ss} 铝+{sb}（{len(rewards)}次，大成功{sg}次）'
+                        f'原生任务 · 远征收益：油+{sf} 弹+{sa} 钢+{ss} 铝+{sb}（{len(rewards)}次，大成功{sg}次）{item_suffix}'
                     )
             elif status == 'stopped':
                 self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())

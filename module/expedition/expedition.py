@@ -180,8 +180,29 @@ class Expedition(UI):
         except OSError as exc:
             log.warning('survey frame not saved: %s', exc)
 
+    def _sync_slot_override(self, chapter: int, slot_num: int, dur=None, rew=None, item=None):
+        if self.stats is None:
+            return
+        from module.stats.catalog import get_expedition
+        spec = get_expedition(chapter, slot_num)
+        exp_id = spec.id if spec else f'{chapter}-{slot_num}'
+        needs_dur = dur is not None and (spec is None or dur != spec.duration_minutes)
+        needs_rew = rew is not None and (spec is None or rew != (spec.fuel, spec.ammo, spec.steel, spec.bauxite))
+        needs_item = item is not None and (spec is None or item != (spec.item_id, spec.item_count))
+        if needs_dur or needs_rew or needs_item:
+            self.stats.upsert_expedition_override(
+                exp_id,
+                duration_minutes=dur if needs_dur else None,
+                fuel=rew[0] if needs_rew else None,
+                ammo=rew[1] if needs_rew else None,
+                steel=rew[2] if needs_rew else None,
+                bauxite=rew[3] if needs_rew else None,
+                item_id=item[0] if needs_item else None,
+                item_count=item[1] if needs_item else None,
+            )
+
     def _calibrate_chapter_frame(self, image) -> list[str]:
-        """Calibrate catalog durations/rewards from a settled chapter page and list running IDs."""
+        """Calibrate catalog durations/rewards/items from a settled chapter page and list running IDs."""
         if self.stats is None:
             return []
         try:
@@ -198,19 +219,13 @@ class Expedition(UI):
                 exp_id = spec.id if spec else f'{chapter}-{slot_num}'
                 if item['state'] == 'running':
                     running.append(exp_id)
-                dur = item['duration_minutes']
-                rew = item['rewards']
-                needs_dur = dur is not None and (spec is None or dur != spec.duration_minutes)
-                needs_rew = rew is not None and (spec is None or rew != (spec.fuel, spec.ammo, spec.steel, spec.bauxite))
-                if needs_dur or needs_rew:
-                    self.stats.upsert_expedition_override(
-                        exp_id,
-                        duration_minutes=dur if needs_dur else None,
-                        fuel=rew[0] if needs_rew else None,
-                        ammo=rew[1] if needs_rew else None,
-                        steel=rew[2] if needs_rew else None,
-                        bauxite=rew[3] if needs_rew else None,
-                    )
+                self._sync_slot_override(
+                    chapter,
+                    slot_num,
+                    dur=item['duration_minutes'],
+                    rew=item['rewards'],
+                    item=item.get('item'),
+                )
             return running
         except Exception as exc:
             log.warning('expedition chapter calibration skipped: %s', exc)
@@ -327,18 +342,12 @@ class Expedition(UI):
     def _identify_slot_target(self, image, slot_num: int) -> tuple[int, int]:
         """Identify (chapter, slot) on 出征-远征 before tapping collect."""
         try:
-            from module.stats.catalog import get_expedition
-            from module.stats.ocr import match_expedition_chapter, read_list_slot_rewards
+            from module.stats.ocr import match_expedition_chapter, read_list_slot_item, read_list_slot_rewards
             chapter = match_expedition_chapter(image) or 0
             if chapter and self.stats is not None:
                 base = read_list_slot_rewards(image, slot_num - 1)
-                if base is not None:
-                    spec = get_expedition(chapter, slot_num)
-                    if spec is None or (spec.fuel, spec.ammo, spec.steel, spec.bauxite) != base:
-                        exp_id = spec.id if spec else f'{chapter}-{slot_num}'
-                        self.stats.upsert_expedition_override(
-                            exp_id, fuel=base[0], ammo=base[1], steel=base[2], bauxite=base[3]
-                        )
+                item = read_list_slot_item(image, slot_num - 1)
+                self._sync_slot_override(chapter, slot_num, rew=base, item=item)
             return chapter, slot_num
         except Exception as exc:
             log.warning('expedition target identify skipped: %s', exc)
@@ -351,12 +360,21 @@ class Expedition(UI):
             from module.stats.ocr import is_expedition_reward_page, read_expedition_reward
             if not is_expedition_reward_page(image):
                 return
-            reading = read_expedition_reward(image)
+            fallback_item_id = None
+            if chapter and slot_num and self.stats is not None:
+                ov = self.stats.get_expedition_override(f'{chapter}-{slot_num}')
+                if ov is not None and ov.get('item_id') is not None:
+                    fallback_item_id = ov['item_id']
+            reading = read_expedition_reward(
+                image, chapter=chapter, slot=slot_num, fallback_item_id=fallback_item_id
+            )
             if reading is None:
                 self.sleep(0.25)
                 retry_frame = self.screenshot()
                 if is_expedition_reward_page(retry_frame.image):
-                    reading = read_expedition_reward(retry_frame.image)
+                    reading = read_expedition_reward(
+                        retry_frame.image, chapter=chapter, slot=slot_num, fallback_item_id=fallback_item_id
+                    )
             if reading is None:
                 log.warning('expedition reward numbers unreadable on result screen')
                 return
@@ -371,6 +389,9 @@ class Expedition(UI):
                     bauxite=reading.bauxite,
                     great_success=reading.great_success,
                     recorded_at=when,
+                    item_id=reading.item_id,
+                    item_name=reading.item_name,
+                    item_count=reading.item_count,
                 )
             else:
                 record = {
@@ -382,13 +403,18 @@ class Expedition(UI):
                     'steel': reading.steel,
                     'bauxite': reading.bauxite,
                     'total': reading.fuel + reading.ammo + reading.steel + reading.bauxite,
+                    'itemId': reading.item_id,
+                    'itemName': reading.item_name,
+                    'itemCount': reading.item_count,
                 }
             result.rewards.append(record)
+            item_note = f' {reading.item_name}x{reading.item_count}' if reading.item_id and reading.item_count > 0 else ''
             log.info(
-                'expedition reward %d-%d%s: +%d/%d/%d/%d',
+                'expedition reward %d-%d%s: +%d/%d/%d/%d%s',
                 chapter, slot_num,
                 ' (great)' if reading.great_success else '',
                 reading.fuel, reading.ammo, reading.steel, reading.bauxite,
+                item_note,
             )
         except Exception as exc:
             log.warning('expedition reward record skipped: %s', exc)

@@ -21,6 +21,38 @@ export const RESOURCE_SERIES_META = [
   {key: 'bauxite', label: '铝材', color: '#f97316'},
 ] as const
 
+export const ITEM_META = [
+  {key: 'fast_repair', label: '快速修理工具', short: '快修', color: '#10b981'},
+  {key: 'fast_build', label: '快速建造工具', short: '快建', color: '#ef4444'},
+  {key: 'ship_blueprint', label: '舰船蓝图', short: '舰船图', color: '#3b82f6'},
+  {key: 'equipment_blueprint', label: '装备蓝图', short: '装备图', color: '#8b5cf6'},
+  {key: 'other', label: '其他道具', short: '其他', color: '#64748b'},
+] as const
+
+const ITEM_META_MAP = new Map<string, (typeof ITEM_META)[number]>(ITEM_META.map(item => [item.key, item]))
+
+export function getItemEntries(items?: Record<string, number>) {
+  if (!items) return []
+  const ordered: Array<{key: string; label: string; short: string; color: string; count: number}> = []
+  for (const meta of ITEM_META) {
+    const count = Number(items[meta.key] ?? 0)
+    if (count > 0) ordered.push({...meta, count})
+  }
+  for (const [key, val] of Object.entries(items)) {
+    const count = Number(val ?? 0)
+    if (count > 0 && !ITEM_META_MAP.has(key)) {
+      ordered.push({key, label: key, short: key, color: '#64748b', count})
+    }
+  }
+  return ordered
+}
+
+export function formatItemCountsText(items?: Record<string, number>, useShort = false) {
+  return getItemEntries(items)
+    .map(entry => `${useShort ? entry.short : entry.label}×${entry.count}`)
+    .join('、')
+}
+
 type ResourceFieldKey = (typeof RESOURCE_SERIES_META)[number]['key']
 
 function readChartColors() {
@@ -150,14 +182,17 @@ export function DailyExpeditionChart({daily}: {daily: WarshipExpeditionDaily[]})
           const idx = params[0]?.dataIndex ?? 0
           const day = daily[idx]
           if (!day) return ''
-          return [
+          const itemText = formatItemCountsText(day.items)
+          const lines = [
             `<strong>${day.date}</strong>（${day.count} 次 · 大成功 ${day.greatCount} 次）`,
             `油料：+${day.fuel.toLocaleString()}`,
             `弹药：+${day.ammo.toLocaleString()}`,
             `钢材：+${day.steel.toLocaleString()}`,
             `铝材：+${day.bauxite.toLocaleString()}`,
             `<strong>合计：+${day.total.toLocaleString()}</strong>`,
-          ].join('<br/>')
+          ]
+          if (itemText) lines.push(`道具：${itemText}`)
+          return lines.join('<br/>')
         },
       },
       legend: {
@@ -226,14 +261,17 @@ export function Hourly24ExpeditionChart({hourly}: {hourly: WarshipExpeditionHour
           const idx = params[0]?.dataIndex ?? 0
           const bucket = hourly[idx]
           if (!bucket) return ''
-          return [
+          const itemText = formatItemCountsText(bucket.items)
+          const lines = [
             `<strong>${bucket.hour}</strong>（${bucket.count} 次 · 大成功 ${bucket.greatCount} 次）`,
             `油料：+${bucket.fuel.toLocaleString()}`,
             `弹药：+${bucket.ammo.toLocaleString()}`,
             `钢材：+${bucket.steel.toLocaleString()}`,
             `铝材：+${bucket.bauxite.toLocaleString()}`,
             `<strong>合计：+${bucket.total.toLocaleString()}</strong>`,
-          ].join('<br/>')
+          ]
+          if (itemText) lines.push(`道具：${itemText}`)
+          return lines.join('<br/>')
         },
       },
       legend: {

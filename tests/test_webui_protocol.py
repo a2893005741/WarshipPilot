@@ -242,7 +242,7 @@ class ProtocolTest(unittest.TestCase):
         self.addCleanup(stats.close)
         self.runtime.stats = stats
         stats.record_snapshot(3200000, 3700000, 3400000, 3900000, 'approx', raw_texts=['3.2M', '3.7M', '3.4M', '3.9M'])
-        stats.record_expedition(2, 1, 264, 309, 35, 35, great_success=True)
+        stats.record_expedition(2, 1, 264, 309, 35, 35, great_success=True, item_id='ship_blueprint', item_count=1)
 
         with self.client.websocket_connect('/api/v1/ws?channel=data') as ws:
             self.login(ws)
@@ -250,15 +250,19 @@ class ProtocolTest(unittest.TestCase):
             self.assertTrue(ov['ok'])
             self.assertEqual(ov['result']['latest']['fuel'], 3200000)
             self.assertEqual(ov['result']['today']['total'], 643)
+            self.assertEqual(ov['result']['today']['items'], {'ship_blueprint': 1})
 
             ex = self.call(ws, 'warship.stats.expeditions', {'instance': INSTANCE, 'days': 30, 'limit': 10})
             self.assertTrue(ex['ok'])
             self.assertEqual(ex['result']['totalRecords'], 1)
             self.assertEqual(ex['result']['records'][0]['expeditionId'], '2-1')
+            self.assertEqual(ex['result']['records'][0]['itemId'], 'ship_blueprint')
+            self.assertEqual(ex['result']['records'][0]['itemCount'], 1)
 
             h24 = self.call(ws, 'warship.stats.expedition24h', {'instance': INSTANCE, 'mode': 'great', 'extra_bonus': 1})
             self.assertTrue(h24['ok'])
             self.assertEqual(h24['result']['actual24hSummary']['total'], 643)
+            self.assertEqual(h24['result']['actual24hSummary']['items'], {'ship_blueprint': 1})
             self.assertEqual(len(h24['result']['hourly24']), 24)
             self.assertIn('activeExpeditions', h24['result'])
             self.assertGreaterEqual(len(h24['result']['theory24h']), 37)

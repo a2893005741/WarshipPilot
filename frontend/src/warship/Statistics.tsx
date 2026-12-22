@@ -19,7 +19,10 @@ import { Button } from '../components/ui/button'
 import {
   DailyExpeditionChart,
   ExpeditionShareChart,
+  formatItemCountsText,
+  getItemEntries,
   Hourly24ExpeditionChart,
+  ITEM_META,
   RESOURCE_SERIES_META,
   ResourceTrendChart,
 } from './StatisticsCharts'
@@ -36,6 +39,7 @@ type TheorySortKey =
   | 'durationMinutes'
   | 'actualCount'
   | 'actualTotal'
+  | 'actualItemCount'
   | 'achievementRate'
   | 'observed24hEstimate'
 type Scope24h = 'all' | 'actual' | 'selected'
@@ -76,6 +80,53 @@ function ResourceTotalsPills({totals}: {totals: Pick<WarshipResourceTotals, 'fue
       </span>
     ))}
   </div>
+}
+
+const ITEM_META_BY_KEY = new Map<string, (typeof ITEM_META)[number]>(ITEM_META.map(m => [m.key, m]))
+
+function ItemTotalsBadges({
+  items,
+  short = false,
+  emptyText,
+}: {
+  items?: Record<string, number>
+  short?: boolean
+  emptyText?: string
+}) {
+  const entries = getItemEntries(items)
+  if (entries.length === 0) {
+    return emptyText ? <span className="ws-item-empty">{emptyText}</span> : null
+  }
+  return <div className="ws-item-pills">
+    {entries.map(item => (
+      <span
+        key={item.key}
+        className="ws-item-badge"
+        style={{
+          borderColor: `${item.color}40`,
+          background: `${item.color}16`,
+          color: item.color,
+        }}
+        title={`${item.label} ×${item.count}`}
+      >
+        <span>{short ? item.short : item.label}</span>
+        <strong>×{item.count}</strong>
+      </span>
+    ))}
+  </div>
+}
+
+function ItemDropTag({itemId, itemName}: {itemId?: string; itemName?: string}) {
+  if (!itemId) return <span className="ws-item-empty">—</span>
+  const meta = ITEM_META_BY_KEY.get(itemId)
+  const color = meta?.color ?? '#64748b'
+  const label = itemName || meta?.label || itemId
+  return <span
+    className="ws-item-badge"
+    style={{borderColor: `${color}40`, background: `${color}16`, color}}
+  >
+    {label}
+  </span>
 }
 
 export function Statistics() {
@@ -193,6 +244,8 @@ export function Statistics() {
   const squadSummary = useMemo(() => {
     const theory = {fuel: 0, ammo: 0, steel: 0, bauxite: 0, total: 0}
     const actual = {fuel: 0, ammo: 0, steel: 0, bauxite: 0, total: 0}
+    const actualItems: Record<string, number> = {}
+    const dropItemIds: string[] = []
     for (const item of selectedTheoryItems) {
       theory.fuel += item.dailyFuel
       theory.ammo += item.dailyAmmo
@@ -204,9 +257,13 @@ export function Statistics() {
       actual.steel += item.actualSteel
       actual.bauxite += item.actualBauxite
       actual.total += item.actualTotal
+      if (item.itemId && !dropItemIds.includes(item.itemId)) dropItemIds.push(item.itemId)
+      for (const [k, v] of Object.entries(item.actualItems ?? {})) {
+        actualItems[k] = (actualItems[k] ?? 0) + Number(v ?? 0)
+      }
     }
     const rate = theory.total > 0 && actual.total > 0 ? Math.round(actual.total / theory.total * 1000) / 10 : 0
-    return {theory, actual, rate, perHourTheory: Math.round(theory.total / 24)}
+    return {theory, actual, actualItems, dropItemIds, rate, perHourTheory: Math.round(theory.total / 24)}
   }, [selectedTheoryItems])
 
   const filteredTheory24h = useMemo(() => {
@@ -215,7 +272,11 @@ export function Statistics() {
       if (scope24h === 'actual' && item.actualCount <= 0) return false
       if (scope24h === 'selected' && !selectedSquad.includes(item.expeditionId)) return false
       if (chapterFilter && String(item.chapter) !== chapterFilter) return false
-      if (query && !item.expeditionId.toLowerCase().includes(query) && !item.name.toLowerCase().includes(query)) return false
+      if (query) {
+        const meta = item.itemId ? ITEM_META_BY_KEY.get(item.itemId) : undefined
+        const hay = `${item.expeditionId} ${item.name} ${item.itemName ?? ''} ${meta?.short ?? ''}`.toLowerCase()
+        if (!hay.includes(query)) return false
+      }
       return true
     })
     return [...list].sort((a, b) => {
@@ -229,10 +290,10 @@ export function Statistics() {
   const export24hCsv = () => {
     if (filteredTheory24h.length === 0) return
     const header = [
-      '远征编号', '远征名称', '已校准', '单次耗时(分钟)', '24h满勤次数',
+      '远征编号', '远征名称', '已校准', '单次耗时(分钟)', '24h满勤次数', '掉落道具',
       '24h理论油', '24h理论弹', '24h理论钢', '24h理论铝', '24h理论合计',
       '近24h实测次数', '近24h大成功次数', '近24h实测油', '近24h实测弹', '近24h实测钢', '近24h实测铝', '近24h实测合计',
-      '达成率(%)', '历史均产估算/24h',
+      '近24h实得道具', '达成率(%)', '历史均产估算/24h',
     ]
     const rows = filteredTheory24h.map(item => [
       item.expeditionId,
@@ -240,6 +301,7 @@ export function Statistics() {
       item.calibrated ? '是' : '内置',
       item.durationMinutes,
       item.runsPer24h,
+      item.itemName || '',
       item.dailyFuel,
       item.dailyAmmo,
       item.dailySteel,
@@ -252,6 +314,7 @@ export function Statistics() {
       item.actualSteel,
       item.actualBauxite,
       item.actualTotal,
+      formatItemCountsText(item.actualItems),
       item.achievementRate,
       item.observed24hEstimate ?? '',
     ])
@@ -267,7 +330,7 @@ export function Statistics() {
 
   const exportCsv = () => {
     if (!expeditions || expeditions.records.length === 0) return
-    const header = ['时间', '日期', '远征编号', '远征名称', '是否大成功', '油料', '弹药', '钢材', '铝材', '合计']
+    const header = ['时间', '日期', '远征编号', '远征名称', '是否大成功', '油料', '弹药', '钢材', '铝材', '合计', '获得道具', '道具数量']
     const rows = expeditions.records.map(r => [
       formatLocalTime(r.time),
       r.date,
@@ -279,6 +342,8 @@ export function Statistics() {
       r.steel,
       r.bauxite,
       r.total,
+      r.itemName || '',
+      r.itemCount || 0,
     ])
     const csv = '\uFEFF' + [header, ...rows].map(line => line.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')
     const blob = new Blob([csv], {type: 'text/csv;charset=utf-8'})
@@ -371,6 +436,7 @@ export function Statistics() {
           </div>
           <div className="ws-summary-total">+{overview.today.total.toLocaleString()}</div>
           <ResourceTotalsPills totals={overview.today}/>
+          <ItemTotalsBadges items={overview.today.items} emptyText="今日暂未掉落道具"/>
         </div>
         <div className="ws-summary-card">
           <div className="ws-summary-title">
@@ -379,6 +445,7 @@ export function Statistics() {
           </div>
           <div className="ws-summary-total">+{overview.last24h.total.toLocaleString()}</div>
           <ResourceTotalsPills totals={overview.last24h}/>
+          <ItemTotalsBadges items={overview.last24h.items} emptyText="近 24h 暂未掉落道具"/>
         </div>
         <div className="ws-summary-card">
           <div className="ws-summary-title">
@@ -412,6 +479,7 @@ export function Statistics() {
           </div>
           <div className="ws-summary-total">+{expeditions.summary.total.toLocaleString()}</div>
           <ResourceTotalsPills totals={expeditions.summary}/>
+          <ItemTotalsBadges items={expeditions.summary.items} emptyText="当前筛选暂未获得道具"/>
         </div>
       </div>
 
@@ -434,6 +502,7 @@ export function Statistics() {
                   <th className="num">钢材</th>
                   <th className="num">铝材</th>
                   <th className="num">总计</th>
+                  <th>获得道具</th>
                 </tr>
               </thead>
               <tbody>
@@ -450,6 +519,7 @@ export function Statistics() {
                     <td className="num">+{day.steel.toLocaleString()}</td>
                     <td className="num">+{day.bauxite.toLocaleString()}</td>
                     <td className="num"><strong>+{day.total.toLocaleString()}</strong></td>
+                    <td><ItemTotalsBadges items={day.items} short emptyText="—"/></td>
                   </tr>
                 ))}
               </tbody>
@@ -488,6 +558,7 @@ export function Statistics() {
                     <th className="num">钢材</th>
                     <th className="num">铝材</th>
                     <th className="num">合计</th>
+                    <th>获得道具</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -501,6 +572,11 @@ export function Statistics() {
                       <td className="num">+{rec.steel.toLocaleString()}</td>
                       <td className="num">+{rec.bauxite.toLocaleString()}</td>
                       <td className="num"><strong>+{rec.total.toLocaleString()}</strong></td>
+                      <td>
+                        {rec.itemId && (rec.itemCount ?? 0) > 0
+                          ? <ItemTotalsBadges items={{[rec.itemId]: rec.itemCount ?? 0}}/>
+                          : <span className="ws-item-empty">—</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -566,6 +642,12 @@ export function Statistics() {
             </div>
             <div className="ws-summary-total">+{squadSummary.theory.total.toLocaleString()}</div>
             <ResourceTotalsPills totals={squadSummary.theory}/>
+            {squadSummary.dropItemIds.length > 0 && (
+              <div className="ws-item-pills">
+                <span className="ws-item-empty">可掉落：</span>
+                {squadSummary.dropItemIds.map(id => <ItemDropTag key={id} itemId={id}/>)}
+              </div>
+            )}
           </div>
           <div className="ws-summary-card">
             <div className="ws-summary-title">
@@ -574,6 +656,7 @@ export function Statistics() {
             </div>
             <div className="ws-summary-total">+{squadSummary.actual.total.toLocaleString()}</div>
             <ResourceTotalsPills totals={squadSummary.actual}/>
+            <ItemTotalsBadges items={squadSummary.actualItems} emptyText="所选组合近 24h 暂未获得道具"/>
           </div>
           <div className="ws-summary-card">
             <div className="ws-summary-title">
@@ -582,6 +665,7 @@ export function Statistics() {
             </div>
             <div className="ws-summary-total">+{hourly24.actual24hSummary.total.toLocaleString()}</div>
             <ResourceTotalsPills totals={hourly24.actual24hSummary}/>
+            <ItemTotalsBadges items={hourly24.actual24hSummary.items} emptyText="全远征近 24h 暂未获得道具"/>
           </div>
         </div>
       </section>
@@ -610,7 +694,7 @@ export function Statistics() {
               <option value="">全部章节</option>
               {Array.from({length: 10}, (_, i) => i + 1).map(ch => <option key={ch} value={String(ch)}>第 {ch} 章</option>)}
             </Select>
-            <input className="ws-search-input" type="search" placeholder="搜索编号或名称…" value={search24h} onChange={e => setSearch24h(e.target.value)}/>
+            <input className="ws-search-input" type="search" placeholder="搜索编号、名称或道具…" value={search24h} onChange={e => setSearch24h(e.target.value)}/>
             <Button type="button" variant="outline" size="sm" onClick={export24hCsv} disabled={filteredTheory24h.length === 0}>
               <Download size={14}/>
               <span>导出 24h 全表 CSV</span>
@@ -625,6 +709,7 @@ export function Statistics() {
                 <th>远征</th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('durationMinutes')}>单次耗时 <ArrowDownUp size={12}/></button></th>
                 <th className="num">满勤次</th>
+                <th>掉落道具</th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('dailyFuel')}>理论油 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('dailyAmmo')}>理论弹 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('dailySteel')}>理论钢 <ArrowDownUp size={12}/></button></th>
@@ -632,6 +717,7 @@ export function Statistics() {
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('dailyTotal')}>24h理论总 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('actualCount')}>近24h实测次 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('actualTotal')}>近24h实测总 <ArrowDownUp size={12}/></button></th>
+                <th><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('actualItemCount')}>近24h实得道具 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('achievementRate')}>达成率 <ArrowDownUp size={12}/></button></th>
                 <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleTheorySort('observed24hEstimate')}>均产估算/24h <ArrowDownUp size={12}/></button></th>
               </tr>
@@ -657,6 +743,7 @@ export function Statistics() {
                     </td>
                     <td className="num">{formatDuration(item.durationMinutes)}</td>
                     <td className="num">{item.runsPer24h}</td>
+                    <td><ItemDropTag itemId={item.itemId} itemName={item.itemName}/></td>
                     <td className="num">{item.dailyFuel.toLocaleString()}</td>
                     <td className="num">{item.dailyAmmo.toLocaleString()}</td>
                     <td className="num">{item.dailySteel.toLocaleString()}</td>
@@ -666,6 +753,7 @@ export function Statistics() {
                     <td className="num" title={item.actualCount ? `油+${item.actualFuel} 弹+${item.actualAmmo} 钢+${item.actualSteel} 铝+${item.actualBauxite}` : ''}>
                       {item.actualTotal ? <strong>+{item.actualTotal.toLocaleString()}</strong> : '—'}
                     </td>
+                    <td><ItemTotalsBadges items={item.actualItems} short emptyText="—"/></td>
                     <td className="num">{item.achievementRate ? `${item.achievementRate}%` : '—'}</td>
                     <td className="num">{item.observed24hEstimate != null ? item.observed24hEstimate.toLocaleString() : '—'}</td>
                   </tr>
@@ -697,6 +785,7 @@ export function Statistics() {
                   <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleActualSort('bauxite')}>铝材 <ArrowDownUp size={12}/></button></th>
                   <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleActualSort('total')}>24h 总收益 <ArrowDownUp size={12}/></button></th>
                   <th className="num"><button type="button" className="ws-sort-btn" onClick={() => toggleActualSort('avgTotal')}>单次均值 <ArrowDownUp size={12}/></button></th>
+                  <th>24h 实得道具</th>
                 </tr>
               </thead>
               <tbody>
@@ -711,6 +800,7 @@ export function Statistics() {
                     <td className="num">+{item.bauxite.toLocaleString()}</td>
                     <td className="num"><strong>+{item.total.toLocaleString()}</strong></td>
                     <td className="num">{item.avgTotal.toLocaleString()}</td>
+                    <td><ItemTotalsBadges items={item.items} short emptyText="—"/></td>
                   </tr>
                 ))}
               </tbody>

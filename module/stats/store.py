@@ -5,7 +5,29 @@ from pathlib import Path
 import sqlite3
 import threading
 
-from module.stats.catalog import EXPEDITION_CATALOG, ExpeditionSpec, calc_24h_theory, get_expedition
+from module.stats.catalog import (
+    EXPEDITION_CATALOG,
+    ITEM_ORDER,
+    ExpeditionSpec,
+    calc_24h_theory,
+    get_expedition,
+    get_item_name,
+)
+
+
+def _normalize_items(counts: dict[str, int] | None) -> dict[str, int]:
+    if not counts:
+        return {}
+    result: dict[str, int] = {}
+    for key in ITEM_ORDER:
+        val = int(counts.get(key, 0))
+        if val > 0:
+            result[key] = val
+    for key, val in counts.items():
+        iv = int(val)
+        if iv > 0 and key not in result:
+            result[key] = iv
+    return result
 
 RESOURCE_META = (
     ('Fuel', 'fuel', '油料'),
@@ -75,7 +97,10 @@ class StatsStore:
                 ammo INTEGER NOT NULL,
                 steel INTEGER NOT NULL,
                 bauxite INTEGER NOT NULL,
-                total INTEGER NOT NULL
+                total INTEGER NOT NULL,
+                item_id TEXT NOT NULL DEFAULT '',
+                item_name TEXT NOT NULL DEFAULT '',
+                item_count INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_expedition_records_time ON expedition_records(recorded_at);
             CREATE INDEX IF NOT EXISTS idx_expedition_records_date ON expedition_records(local_date);
@@ -88,6 +113,8 @@ class StatsStore:
                 ammo INTEGER,
                 steel INTEGER,
                 bauxite INTEGER,
+                item_id TEXT,
+                item_count INTEGER,
                 updated_at TEXT NOT NULL
             );
 
@@ -98,8 +125,27 @@ class StatsStore:
             );
             """
         )
+        self._ensure_schema()
         self.db.commit()
         self._last_observed_at: str | None = None
+
+    def _ensure_schema(self):
+        exp_cols = {row['name'] for row in self.db.execute('PRAGMA table_info(expedition_records)').fetchall()}
+        for col, ddl in (
+            ('item_id', "TEXT NOT NULL DEFAULT ''"),
+            ('item_name', "TEXT NOT NULL DEFAULT ''"),
+            ('item_count', 'INTEGER NOT NULL DEFAULT 0'),
+        ):
+            if col not in exp_cols:
+                self.db.execute(f'ALTER TABLE expedition_records ADD COLUMN {col} {ddl}')
+
+        ov_cols = {row['name'] for row in self.db.execute('PRAGMA table_info(expedition_catalog_overrides)').fetchall()}
+        for col, ddl in (
+            ('item_id', 'TEXT'),
+            ('item_count', 'INTEGER'),
+        ):
+            if col not in ov_cols:
+                self.db.execute(f'ALTER TABLE expedition_catalog_overrides ADD COLUMN {col} {ddl}')
 
     def close(self):
         with self.lock:
@@ -165,6 +211,9 @@ class StatsStore:
         recorded_at: datetime | None = None,
         expedition_id: str | None = None,
         name: str | None = None,
+        item_id: str = '',
+        item_name: str = '',
+        item_count: int = 0,
     ) -> dict:
         moment = _to_utc(recorded_at)
         local_date = moment.astimezone().strftime('%Y-%m-%d')
@@ -172,13 +221,22 @@ class StatsStore:
         resolved_id = expedition_id or (spec.id if spec else (f'{chapter}-{slot}' if chapter and slot else 'unknown'))
         resolved_name = name or (spec.name if spec else (f'未知远征 {resolved_id}' if resolved_id != 'unknown' else '未知远征'))
         total = int(fuel) + int(ammo) + int(steel) + int(bauxite)
+        resolved_item_id = (item_id or '').strip()
+        resolved_item_count = int(item_count) if resolved_item_id and int(item_count) > 0 else 0
+        if resolved_item_count == 0:
+            resolved_item_id = ''
+            resolved_item_name = ''
+        else:
+            resolved_item_name = (item_name or '').strip() or get_item_name(resolved_item_id) or resolved_item_id
         stamp = moment.isoformat()
         with self.lock:
             cursor = self.db.execute(
                 'INSERT INTO expedition_records(recorded_at, local_date, expedition_id, chapter, slot, name, '
-                'great_success, fuel, ammo, steel, bauxite, total) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                'great_success, fuel, ammo, steel, bauxite, total, item_id, item_name, item_count) '
+                'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (stamp, local_date, resolved_id, int(chapter), int(slot), resolved_name,
-                 1 if great_success else 0, int(fuel), int(ammo), int(steel), int(bauxite), total),
+                 1 if great_success else 0, int(fuel), int(ammo), int(steel), int(bauxite), total,
+                 resolved_item_id, resolved_item_name, resolved_item_count),
             )
             self.db.commit()
             row_id = cursor.lastrowid
@@ -196,6 +254,9 @@ class StatsStore:
             'steel': int(steel),
             'bauxite': int(bauxite),
             'total': total,
+            'itemId': resolved_item_id,
+            'itemName': resolved_item_name,
+            'itemCount': resolved_item_count,
         }
 
     def upsert_expedition_override(
@@ -206,11 +267,14 @@ class StatsStore:
         ammo: int | None = None,
         steel: int | None = None,
         bauxite: int | None = None,
+        item_id: str | None = None,
+        item_count: int | None = None,
     ):
         stamp = _utc_now().isoformat()
         with self.lock:
             existing = self.db.execute(
-                'SELECT duration_minutes, fuel, ammo, steel, bauxite FROM expedition_catalog_overrides WHERE expedition_id=?',
+                'SELECT duration_minutes, fuel, ammo, steel, bauxite, item_id, item_count '
+                'FROM expedition_catalog_overrides WHERE expedition_id=?',
                 (expedition_id,),
             ).fetchone()
             merged = (
@@ -219,16 +283,29 @@ class StatsStore:
                 ammo if ammo is not None else (existing['ammo'] if existing else None),
                 steel if steel is not None else (existing['steel'] if existing else None),
                 bauxite if bauxite is not None else (existing['bauxite'] if existing else None),
+                item_id if item_id is not None else (existing['item_id'] if existing else None),
+                item_count if item_count is not None else (existing['item_count'] if existing else None),
             )
             self.db.execute(
-                'INSERT INTO expedition_catalog_overrides(expedition_id, duration_minutes, fuel, ammo, steel, bauxite, updated_at) '
-                'VALUES(?,?,?,?,?,?,?) '
+                'INSERT INTO expedition_catalog_overrides('
+                'expedition_id, duration_minutes, fuel, ammo, steel, bauxite, item_id, item_count, updated_at) '
+                'VALUES(?,?,?,?,?,?,?,?,?) '
                 'ON CONFLICT(expedition_id) DO UPDATE SET '
                 'duration_minutes=excluded.duration_minutes, fuel=excluded.fuel, ammo=excluded.ammo, '
-                'steel=excluded.steel, bauxite=excluded.bauxite, updated_at=excluded.updated_at',
+                'steel=excluded.steel, bauxite=excluded.bauxite, '
+                'item_id=excluded.item_id, item_count=excluded.item_count, updated_at=excluded.updated_at',
                 (expedition_id, *merged, stamp),
             )
             self.db.commit()
+
+    def get_expedition_override(self, expedition_id: str) -> dict | None:
+        with self.lock:
+            row = self.db.execute(
+                'SELECT expedition_id, duration_minutes, fuel, ammo, steel, bauxite, item_id, item_count '
+                'FROM expedition_catalog_overrides WHERE expedition_id=?',
+                (expedition_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def set_active_expeditions(self, expedition_ids: list[str], updated_at: datetime | None = None):
         """Persist currently running expedition IDs observed during a full chapter walk."""
@@ -307,6 +384,15 @@ class StatsStore:
             })
         return items
 
+    def _item_counts_where(self, where_clause: str, params: list) -> dict[str, int]:
+        joiner = f'{where_clause} AND' if where_clause else 'WHERE'
+        rows = self.db.execute(
+            f"SELECT item_id, COALESCE(SUM(item_count), 0) AS cnt FROM expedition_records "
+            f"{joiner} item_id != '' AND item_count > 0 GROUP BY item_id",
+            params,
+        ).fetchall()
+        return _normalize_items({r['item_id']: int(r['cnt']) for r in rows})
+
     def _expedition_totals_since(self, since_iso: str | None = None, local_date: str | None = None) -> dict:
         clauses, params = [], []
         if since_iso is not None:
@@ -324,6 +410,7 @@ class StatsStore:
                 f'COALESCE(SUM(total), 0) AS total FROM expedition_records {where}',
                 params,
             ).fetchone()
+            items = self._item_counts_where(where, params)
         cnt = int(row['cnt'])
         great_cnt = int(row['great_cnt'])
         return {
@@ -335,6 +422,7 @@ class StatsStore:
             'steel': int(row['steel']),
             'bauxite': int(row['bauxite']),
             'total': int(row['total']),
+            'items': items,
         }
 
     def overview_stats(self, days: int = 30, now: datetime | None = None) -> dict:
@@ -441,6 +529,8 @@ class StatsStore:
                 record_params,
             ).fetchone()
 
+            summary_items = self._item_counts_where(record_where, record_params)
+
             daily_rows = self.db.execute(
                 f'SELECT local_date, COUNT(*) AS cnt, COALESCE(SUM(great_success), 0) AS great_cnt, '
                 f'COALESCE(SUM(fuel), 0) AS fuel, COALESCE(SUM(ammo), 0) AS ammo, '
@@ -450,10 +540,18 @@ class StatsStore:
                 base_params,
             ).fetchall()
 
+            daily_item_rows = self.db.execute(
+                f"SELECT local_date, item_id, COALESCE(SUM(item_count), 0) AS cnt "
+                f"FROM expedition_records {base_where} AND item_id != '' AND item_count > 0 "
+                f"GROUP BY local_date, item_id",
+                base_params,
+            ).fetchall()
+
             total_records = int(summary_row['cnt'])
             record_rows = self.db.execute(
                 f'SELECT id, recorded_at, local_date, expedition_id, chapter, slot, name, great_success, '
-                f'fuel, ammo, steel, bauxite, total FROM expedition_records {record_where} '
+                f'fuel, ammo, steel, bauxite, total, item_id, item_name, item_count '
+                f'FROM expedition_records {record_where} '
                 f'ORDER BY recorded_at DESC, id DESC LIMIT ? OFFSET ?',
                 [*record_params, int(limit), int(offset)],
             ).fetchall()
@@ -462,6 +560,11 @@ class StatsStore:
                 'SELECT expedition_id, MAX(name) AS name, COUNT(*) AS cnt '
                 'FROM expedition_records GROUP BY expedition_id ORDER BY expedition_id ASC'
             ).fetchall()
+
+        daily_items_map: dict[str, dict[str, int]] = {}
+        for r in daily_item_rows:
+            bucket = daily_items_map.setdefault(r['local_date'], {})
+            bucket[r['item_id']] = bucket.get(r['item_id'], 0) + int(r['cnt'])
 
         cnt = total_records
         great_cnt = int(summary_row['great_cnt'])
@@ -475,6 +578,7 @@ class StatsStore:
                 'steel': int(summary_row['steel']),
                 'bauxite': int(summary_row['bauxite']),
                 'total': int(summary_row['total']),
+                'items': summary_items,
             },
             'daily': [
                 {
@@ -486,6 +590,7 @@ class StatsStore:
                     'steel': int(r['steel']),
                     'bauxite': int(r['bauxite']),
                     'total': int(r['total']),
+                    'items': _normalize_items(daily_items_map.get(r['local_date'])),
                 }
                 for r in daily_rows
             ],
@@ -504,6 +609,9 @@ class StatsStore:
                     'steel': int(r['steel']),
                     'bauxite': int(r['bauxite']),
                     'total': int(r['total']),
+                    'itemId': r['item_id'] or '',
+                    'itemName': r['item_name'] or '',
+                    'itemCount': int(r['item_count'] or 0),
                 }
                 for r in record_rows
             ],
@@ -531,6 +639,13 @@ class StatsStore:
                 (since_24h,),
             ).fetchall()
 
+            actual_item_rows = self.db.execute(
+                "SELECT expedition_id, item_id, COALESCE(SUM(item_count), 0) AS cnt "
+                "FROM expedition_records WHERE recorded_at >= ? AND item_id != '' AND item_count > 0 "
+                "GROUP BY expedition_id, item_id",
+                (since_24h,),
+            ).fetchall()
+
             observed_rows = self.db.execute(
                 'SELECT expedition_id, COUNT(*) AS cnt, AVG(fuel) AS avg_fuel, AVG(ammo) AS avg_ammo, '
                 'AVG(steel) AS avg_steel, AVG(bauxite) AS avg_bauxite, AVG(total) AS avg_total '
@@ -538,14 +653,20 @@ class StatsStore:
             ).fetchall()
 
             recent_rows = self.db.execute(
-                'SELECT recorded_at, great_success, fuel, ammo, steel, bauxite, total '
+                'SELECT recorded_at, great_success, fuel, ammo, steel, bauxite, total, item_id, item_count '
                 'FROM expedition_records WHERE recorded_at >= ? ORDER BY recorded_at ASC',
                 (since_24h,),
             ).fetchall()
 
             override_rows = self.db.execute(
-                'SELECT expedition_id, duration_minutes, fuel, ammo, steel, bauxite FROM expedition_catalog_overrides'
+                'SELECT expedition_id, duration_minutes, fuel, ammo, steel, bauxite, item_id, item_count '
+                'FROM expedition_catalog_overrides'
             ).fetchall()
+
+        actual_items_map: dict[str, dict[str, int]] = {}
+        for r in actual_item_rows:
+            bucket = actual_items_map.setdefault(r['expedition_id'], {})
+            bucket[r['item_id']] = bucket.get(r['item_id'], 0) + int(r['cnt'])
 
         overrides = {r['expedition_id']: dict(r) for r in override_rows}
         local_now = current.astimezone()
@@ -566,6 +687,7 @@ class StatsStore:
                 'steel': 0,
                 'bauxite': 0,
                 'total': 0,
+                'items': {},
             }
         for r in recent_rows:
             try:
@@ -583,6 +705,12 @@ class StatsStore:
             bucket['steel'] += int(r['steel'])
             bucket['bauxite'] += int(r['bauxite'])
             bucket['total'] += int(r['total'])
+            item_id = r['item_id'] or ''
+            item_cnt = int(r['item_count'] or 0)
+            if item_id and item_cnt > 0:
+                bucket['items'][item_id] = bucket['items'].get(item_id, 0) + item_cnt
+        for b in hour_buckets.values():
+            b['items'] = _normalize_items(b['items'])
         hourly_24 = [hour_buckets[k] for k in hour_order]
 
         actual_by_id = {}
@@ -590,8 +718,9 @@ class StatsStore:
         for r in actual_rows:
             cnt = int(r['cnt'])
             great_cnt = int(r['great_cnt'])
+            eid = r['expedition_id']
             entry = {
-                'expeditionId': r['expedition_id'],
+                'expeditionId': eid,
                 'chapter': int(r['chapter']),
                 'slot': int(r['slot']),
                 'name': r['name'],
@@ -603,6 +732,7 @@ class StatsStore:
                 'steel': int(r['steel']),
                 'bauxite': int(r['bauxite']),
                 'total': int(r['total']),
+                'items': _normalize_items(actual_items_map.get(eid)),
                 'avgFuel': round(int(r['fuel']) / cnt, 1) if cnt else 0.0,
                 'avgAmmo': round(int(r['ammo']) / cnt, 1) if cnt else 0.0,
                 'avgSteel': round(int(r['steel']) / cnt, 1) if cnt else 0.0,
@@ -610,7 +740,7 @@ class StatsStore:
                 'avgTotal': round(int(r['total']) / cnt, 1) if cnt else 0.0,
             }
             actual_24h.append(entry)
-            actual_by_id[r['expedition_id']] = entry
+            actual_by_id[eid] = entry
 
         observed_by_id = {
             r['expedition_id']: (
@@ -637,12 +767,15 @@ class StatsStore:
                 ammo=ov['ammo'] if ov and ov['ammo'] is not None else spec.ammo,
                 steel=ov['steel'] if ov and ov['steel'] is not None else spec.steel,
                 bauxite=ov['bauxite'] if ov and ov['bauxite'] is not None else spec.bauxite,
+                item_id=ov['item_id'] if ov and ov['item_id'] is not None else spec.item_id,
+                item_count=ov['item_count'] if ov and ov['item_count'] is not None else spec.item_count,
             )
             row = calc_24h_theory(effective, multiplier=multiplier)
             actual = actual_by_id.get(spec.id)
             obs = observed_by_id.get(spec.id)
             obs_count = obs[0] if obs else 0
             actual_total = actual['total'] if actual else 0
+            actual_items = _normalize_items(actual_items_map.get(spec.id))
             row['calibrated'] = ov is not None
             row['actualCount'] = actual['count'] if actual else 0
             row['actualGreatCount'] = actual['greatCount'] if actual else 0
@@ -652,6 +785,8 @@ class StatsStore:
             row['actualSteel'] = actual['steel'] if actual else 0
             row['actualBauxite'] = actual['bauxite'] if actual else 0
             row['actualTotal'] = actual_total
+            row['actualItems'] = actual_items
+            row['actualItemCount'] = sum(actual_items.values())
             row['achievementRate'] = round(actual_total / row['dailyTotal'] * 100, 1) if row['dailyTotal'] > 0 and actual_total > 0 else 0.0
             row['observedCount'] = obs_count
             row['observedAvgFuel'] = round(obs[1], 1) if obs else None

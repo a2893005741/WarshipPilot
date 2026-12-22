@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from module.ocr.ocr import Digit, Duration, Ocr
+from module.stats.catalog import get_expedition, get_item_name
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,11 +45,17 @@ REWARD_TITLE_SEARCH_BOX = (550, 25, 729, 78)
 # Right of the bauxite badge (x=777) to avoid overlapping resource numbers/icons.
 GREAT_SUCCESS_BOX = (780, 260, 1170, 360)
 
+# Expedition reward item card (optional drop on 远征完成).
+REWARD_ITEM_CARD_BOX = (675, 345, 800, 445)
+REWARD_ITEM_ICON_SEARCH_BOX = (678, 344, 800, 426)
+REWARD_ITEM_COUNT_AREA = (766, 418, 803, 448)
+
 # Chapter tile search area on 出征-远征 (baseline (20, 360, 294, 432) with +-10px margin).
 CHAPTER_SEARCH_BOX = (10, 350, 304, 442)
 
 _RESOURCE_RE = re.compile(r'^(\d+(?:\.\d+)?)([KM])?$')
 _DETAIL_COUNTER_RE = re.compile(r'(\d+)/(\d+)')
+_DIGITS_RE = re.compile(r'(\d+)')
 _ZERO_LOOKALIKES = str.maketrans('OoQqCc', '000000')
 _COUNTER_TRANSLATE = str.maketrans('IDSBOoQqCc', '1058000000')
 
@@ -71,6 +78,9 @@ class ExpeditionRewardReading:
     steel: int
     bauxite: int
     great_success: bool
+    item_id: str = ''
+    item_name: str = ''
+    item_count: int = 0
 
 
 class _BatchDigit(Digit):
@@ -139,6 +149,22 @@ def _chapter_templates() -> list[tuple[int, np.ndarray]]:
         rgb = _load_rgb(folder / f'tile-ch{chapter}.png')
         templates.append((chapter, cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)))
     return templates
+
+
+def _load_item_templates(folder: Path) -> list[tuple[str, np.ndarray]]:
+    if not folder.exists():
+        return []
+    return [(path.stem, _load_rgb(path)) for path in sorted(folder.glob('*.png'))]
+
+
+@lru_cache(maxsize=1)
+def _reward_item_templates() -> list[tuple[str, np.ndarray]]:
+    return _load_item_templates(ROOT / 'assets' / 'game' / 'expedition-items')
+
+
+@lru_cache(maxsize=1)
+def _list_item_templates() -> list[tuple[str, np.ndarray]]:
+    return _load_item_templates(ROOT / 'assets' / 'game' / 'expedition-list-items')
 
 
 def read_home_resources(image: np.ndarray) -> HomeResourceReading | None:
@@ -239,8 +265,71 @@ def detect_great_success(image: np.ndarray) -> bool:
     return float(mask.mean()) >= 0.08
 
 
-def read_expedition_reward(image: np.ndarray) -> ExpeditionRewardReading | None:
-    """Read exact earned fuel, ammo, steel, bauxite and great-success flag from 远征完成."""
+def _match_best_template(patch: np.ndarray, templates: list[tuple[str, np.ndarray]]) -> tuple[str | None, float]:
+    best_id: str | None = None
+    best_score = -1.0
+    for item_id, template in templates:
+        if patch.shape[0] < template.shape[0] or patch.shape[1] < template.shape[1]:
+            continue
+        score = float(cv2.matchTemplate(patch, template, cv2.TM_CCOEFF_NORMED).max())
+        if score > best_score:
+            best_score = score
+            best_id = item_id
+    return best_id, best_score
+
+
+def read_expedition_item(
+    image: np.ndarray,
+    chapter: int = 0,
+    slot: int = 0,
+    fallback_item_id: str | None = None,
+    threshold: float = 0.78,
+) -> tuple[str, str, int]:
+    """Read optional expedition reward item (item_id, item_name, item_count) on 远征完成."""
+    if image is None or image.shape[:2] != (720, 1280):
+        return '', '', 0
+    x0, y0, x1, y1 = REWARD_ITEM_CARD_BOX
+    card_patch = image[y0:y1, x0:x1]
+    if card_patch.size == 0 or float((card_patch.mean(axis=2) > 120).mean()) < 0.35:
+        return '', '', 0
+
+    sx0, sy0, sx1, sy1 = REWARD_ITEM_ICON_SEARCH_BOX
+    icon_patch = image[sy0:sy1, sx0:sx1]
+    matched_id, score = _match_best_template(icon_patch, _reward_item_templates())
+    spec = get_expedition(chapter, slot) if chapter and slot else None
+    if matched_id is not None and score >= threshold:
+        item_id = matched_id
+    elif fallback_item_id:
+        item_id = fallback_item_id
+    elif spec and spec.item_id:
+        item_id = spec.item_id
+    else:
+        item_id = 'other'
+
+    reader = Ocr(
+        [REWARD_ITEM_COUNT_AREA],
+        letter=(255, 255, 255),
+        threshold=128,
+        alphabet='0123456789IDSBOoQqCc',
+        name='EXPEDITION_ITEM_COUNT',
+    )
+    texts = reader.ocr(image)
+    raw = texts[0] if isinstance(texts, list) and texts else str(texts or '')
+    cleaned = str(raw).translate(_COUNTER_TRANSLATE)
+    match = _DIGITS_RE.search(cleaned)
+    count = int(match.group(1)) if match else 0
+    if not 1 <= count <= 99:
+        count = spec.item_count if spec and spec.item_count > 0 else 1
+    return item_id, get_item_name(item_id), count
+
+
+def read_expedition_reward(
+    image: np.ndarray,
+    chapter: int = 0,
+    slot: int = 0,
+    fallback_item_id: str | None = None,
+) -> ExpeditionRewardReading | None:
+    """Read exact earned fuel, ammo, steel, bauxite, item and great-success flag from 远征完成."""
     if not is_expedition_reward_page(image):
         return None
     reader = _BatchDigit(REWARD_AREAS, letter=(231, 178, 115), threshold=110, name='EXPEDITION_REWARD')
@@ -249,12 +338,18 @@ def read_expedition_reward(image: np.ndarray) -> ExpeditionRewardReading | None:
         return None
     if sum(values) <= 0:
         return None
+    item_id, item_name, item_count = read_expedition_item(
+        image, chapter=chapter, slot=slot, fallback_item_id=fallback_item_id
+    )
     return ExpeditionRewardReading(
         fuel=values[0],
         ammo=values[1],
         steel=values[2],
         bauxite=values[3],
         great_success=detect_great_success(image),
+        item_id=item_id,
+        item_name=item_name,
+        item_count=item_count,
     )
 
 
@@ -298,6 +393,37 @@ def read_list_slot_rewards(image: np.ndarray, row: int) -> tuple[int, int, int, 
     return values[0], values[1], values[2], values[3]
 
 
+def read_list_slot_item(image: np.ndarray, row: int, threshold: float = 0.78) -> tuple[str, int] | None:
+    """Read optional reward item (item_id, base_count) of slot `row` (0..3) on 出征-远征."""
+    if image is None or image.shape[:2] != (720, 1280) or not 0 <= row <= 3:
+        return None
+    y0 = round(176 + 142.5 * row)
+    search = image[y0 - 3:y0 + 49, 940:1002]
+    if search.size == 0:
+        return None
+    nonwhite = float(((search[:, :, 0] < 225) | (search[:, :, 1] < 225) | (search[:, :, 2] < 225)).mean())
+    if nonwhite < 0.05:
+        return '', 0
+    best_id, best_score = _match_best_template(search, _list_item_templates())
+    if best_id is None or best_score < threshold:
+        return None
+    reader = Ocr(
+        [(995, y0 + 4, 1055, y0 + 40)],
+        letter=(30, 30, 30),
+        threshold=128,
+        alphabet='xX0123456789IDSBOoQqCc',
+        name=f'EXPEDITION_SLOT_ITEM_{row + 1}',
+    )
+    texts = reader.ocr(image)
+    raw = texts[0] if isinstance(texts, list) and texts else str(texts or '')
+    cleaned = str(raw).upper().lstrip('X').translate(_COUNTER_TRANSLATE)
+    match = _DIGITS_RE.search(cleaned)
+    count = int(match.group(1)) if match else 1
+    if not 1 <= count <= 99:
+        count = 1
+    return best_id, count
+
+
 def read_idle_slot_durations(image: np.ndarray) -> dict[int, int]:
     """Read grey base durations (in minutes) for idle slots (0..3) on 出征-远征."""
     if image is None or image.shape[:2] != (720, 1280):
@@ -336,11 +462,13 @@ def scan_expedition_chapter(image: np.ndarray) -> dict | None:
         if state == 'running':
             running_slots.append(row + 1)
         rewards = read_list_slot_rewards(image, row)
+        item = read_list_slot_item(image, row)
         slots.append({
             'slot': row + 1,
             'state': state,
             'duration_minutes': durations.get(row),
             'rewards': rewards,
+            'item': item,
         })
     return {
         'chapter': chapter,

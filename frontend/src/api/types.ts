@@ -349,9 +349,11 @@ export interface AccountStatus {
 }
 
 /** 舰R资源快照与远征聚合总览。 */
+export type WarshipItemCounts = Record<string, number>
 export interface WarshipResourceTotals {
   count: number; greatCount: number; greatRate: number
   fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  items?: WarshipItemCounts
 }
 export interface WarshipStatsOverview {
   latest: {
@@ -369,10 +371,12 @@ export interface WarshipStatsOverview {
 export interface WarshipExpeditionDaily {
   date: string; count: number; greatCount: number
   fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  items?: WarshipItemCounts
 }
 export interface WarshipExpeditionRecord {
   id: number; time: string; date: string; expeditionId: string; chapter: number; slot: number; name: string
   greatSuccess: boolean; fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  itemId?: string; itemName?: string; itemCount?: number
 }
 export interface WarshipStatsExpeditions {
   summary: WarshipResourceTotals
@@ -385,20 +389,25 @@ export interface WarshipExpedition24hActual {
   expeditionId: string; chapter: number; slot: number; name: string
   count: number; greatCount: number; greatRate: number
   fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  items?: WarshipItemCounts
   avgFuel: number; avgAmmo: number; avgSteel: number; avgBauxite: number; avgTotal: number
 }
 export interface WarshipExpeditionHourly24 {
   hour: string; label: string; count: number; greatCount: number
   fuel: number; ammo: number; steel: number; bauxite: number; total: number
+  items?: WarshipItemCounts
 }
 export interface WarshipExpedition24hTheory {
   expeditionId: string; chapter: number; slot: number; name: string
   durationMinutes: number; runsPer24h: number
   baseFuel: number; baseAmmo: number; baseSteel: number; baseBauxite: number
+  itemId?: string; itemName?: string; baseItemCount?: number
   dailyFuel: number; dailyAmmo: number; dailySteel: number; dailyBauxite: number; dailyTotal: number
   calibrated: boolean
   actualCount: number; actualGreatCount: number; actualGreatRate: number
   actualFuel: number; actualAmmo: number; actualSteel: number; actualBauxite: number; actualTotal: number
+  actualItems?: WarshipItemCounts
+  actualItemCount?: number
   achievementRate: number
   observedCount: number
   observedAvgFuel: number | null; observedAvgAmmo: number | null

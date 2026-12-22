@@ -402,8 +402,9 @@ class RecordedFlowTest(unittest.TestCase):
         self.assertEqual((result.collected, result.redeployed), (1, 1))
         self.assertEqual(len(result.rewards), 1)
         self.assertEqual((result.rewards[0]['fuel'], result.rewards[0]['ammo'],
-                          result.rewards[0]['steel'], result.rewards[0]['bauxite']),
-                         (264, 309, 35, 35))
+                          result.rewards[0]['steel'], result.rewards[0]['bauxite'],
+                          result.rewards[0]['itemId'], result.rewards[0]['itemCount']),
+                         (264, 309, 35, 35, 'ship_blueprint', 1))
         self.assertEqual([c[1] for c in device.clicks],
                          ['出征', slot_name(387), '点击继续', '继续远征-确认', '返回'])
 

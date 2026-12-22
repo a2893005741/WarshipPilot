@@ -50,18 +50,31 @@ class SanitizedFixtureOcrTest(unittest.TestCase):
         self.assertEqual(got.limits, (100000, 100000, 100000, 100000))
 
     def test_reward_4digit_great_and_normal_zero(self):
-        great_4d = _compose_frame('reward-4digit-great.png', (540, 20, 1180, 370))
-        normal_zero = _compose_frame('reward-normal-zero.png', (540, 20, 1180, 370))
+        great_4d = _compose_frame('reward-4digit-great.png', (540, 20, 1180, 480))
+        normal_zero = _compose_frame('reward-normal-zero.png', (540, 20, 1180, 480))
 
-        got_great = stats_ocr.read_expedition_reward(great_4d)
+        got_great = stats_ocr.read_expedition_reward(great_4d, chapter=10, slot=1)
         self.assertIsNotNone(got_great)
-        self.assertEqual((got_great.fuel, got_great.ammo, got_great.steel, got_great.bauxite, got_great.great_success),
-                         (221, 0, 1107, 738, True))
+        self.assertEqual(
+            (got_great.fuel, got_great.ammo, got_great.steel, got_great.bauxite,
+             got_great.great_success, got_great.item_id, got_great.item_name, got_great.item_count),
+            (221, 0, 1107, 738, True, 'fast_repair', '快速修理工具', 4),
+        )
 
-        got_normal = stats_ocr.read_expedition_reward(normal_zero)
+        got_normal = stats_ocr.read_expedition_reward(normal_zero, chapter=1, slot=1)
         self.assertIsNotNone(got_normal)
-        self.assertEqual((got_normal.fuel, got_normal.ammo, got_normal.steel, got_normal.bauxite, got_normal.great_success),
-                         (0, 30, 0, 0, False))
+        self.assertEqual(
+            (got_normal.fuel, got_normal.ammo, got_normal.steel, got_normal.bauxite,
+             got_normal.great_success, got_normal.item_id, got_normal.item_name, got_normal.item_count),
+            (0, 30, 0, 0, False, '', '', 0),
+        )
+
+    def test_reward_item_catalog_fallback_when_template_missing(self):
+        # Mask out the icon pixels inside an existing item card while keeping bright card + bottom-right '4'
+        great_4d = _compose_frame('reward-4digit-great.png', (540, 20, 1180, 480)).copy()
+        great_4d[348:418, 682:796] = (232, 208, 120)
+        item_id, item_name, item_count = stats_ocr.read_expedition_item(great_4d, chapter=2, slot=3)
+        self.assertEqual((item_id, item_name, item_count), ('equipment_blueprint', '装备蓝图', 4))
 
 
 LIVE_FRAMES = [
@@ -100,15 +113,19 @@ class LiveStatsOcrTest(unittest.TestCase):
         self.assertFalse(stats_ocr.is_expedition_reward_page(sortie_result))
         self.assertIsNone(stats_ocr.read_expedition_reward(sortie_result))
 
-        got1 = stats_ocr.read_expedition_reward(reward_1)
+        got1 = stats_ocr.read_expedition_reward(reward_1, chapter=2, slot=1)
         self.assertIsNotNone(got1)
-        self.assertEqual((got1.fuel, got1.ammo, got1.steel, got1.bauxite, got1.great_success),
-                         (264, 309, 35, 35, True))
+        self.assertEqual(
+            (got1.fuel, got1.ammo, got1.steel, got1.bauxite, got1.great_success, got1.item_id, got1.item_count),
+            (264, 309, 35, 35, True, 'ship_blueprint', 1),
+        )
 
-        got2 = stats_ocr.read_expedition_reward(reward_2)
+        got2 = stats_ocr.read_expedition_reward(reward_2, chapter=3, slot=2)
         self.assertIsNotNone(got2)
-        self.assertEqual((got2.fuel, got2.ammo, got2.steel, got2.bauxite, got2.great_success),
-                         (105, 0, 105, 63, True))
+        self.assertEqual(
+            (got2.fuel, got2.ammo, got2.steel, got2.bauxite, got2.great_success, got2.item_id, got2.item_count),
+            (105, 0, 105, 63, True, 'fast_build', 1),
+        )
 
     def test_chapter_matching_handles_shifted_live_frames(self):
         cases = [
@@ -131,16 +148,25 @@ class LiveStatsOcrTest(unittest.TestCase):
         self.assertEqual([s['rewards'] for s in scan1['slots']], [
             (0, 30, 0, 0), (0, 30, 30, 0), (30, 30, 30, 0), (0, 100, 0, 0)
         ])
+        self.assertEqual([s['item'] for s in scan1['slots']], [
+            ('', 0), ('fast_repair', 1), ('', 0), ('fast_build', 1)
+        ])
 
         ch2 = _load_rgb('evidence/nav-sortie-after.png')
         self.assertEqual(stats_ocr.read_idle_slot_durations(ch2), {1: 45, 2: 60, 3: 180})
         scan2 = stats_ocr.scan_expedition_chapter(ch2)
         self.assertEqual((scan2['chapter'], scan2['running_slots']), (2, [1]))
+        self.assertEqual([s['item'] for s in scan2['slots']], [
+            ('ship_blueprint', 1), ('', 0), ('equipment_blueprint', 1), ('fast_repair', 1)
+        ])
 
         ch3 = _load_rgb('evidence/expedition-redeploy.png')
         self.assertEqual(stats_ocr.read_idle_slot_durations(ch3), {0: 240, 2: 300, 3: 480})
         scan3 = stats_ocr.scan_expedition_chapter(ch3)
         self.assertEqual((scan3['chapter'], scan3['running_slots']), (3, [2]))
+        self.assertEqual([s['item'] for s in scan3['slots']], [
+            ('equipment_blueprint', 1), ('fast_build', 1), ('', 0), ('ship_blueprint', 1)
+        ])
 
 
 if __name__ == '__main__':
