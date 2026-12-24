@@ -4,11 +4,24 @@ from pathlib import Path
 import subprocess
 
 from module.config.config import Config
+from module.file_log import DailyLogs
 from module.logger import atomic_text
 
 
 def sync(root, force=False):
     root = Path(root)
+    files = DailyLogs(root)
+    files.write('dependency-sync', '正在检查运行依赖')
+    try:
+        changed = _sync(root, force)
+    except Exception as exc:
+        files.write('dependency-sync', f'依赖同步失败：{exc}', 'error')
+        raise
+    files.write('dependency-sync', '依赖同步完成' if changed else '依赖与锁文件一致，无需同步')
+    return changed
+
+
+def _sync(root, force):
     config = Config(root)
     digest = hashlib.sha256((root / 'uv.lock').read_bytes() +
                             (root / 'pyproject.toml').read_bytes()).hexdigest()

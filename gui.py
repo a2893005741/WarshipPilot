@@ -8,6 +8,8 @@ import threading
 import traceback
 import webbrowser
 
+from module.file_log import DailyLogs, redact, worker_logging
+
 APP_DIR = Path(__file__).resolve().parent
 
 
@@ -20,10 +22,28 @@ def main():
     parser.add_argument('--webui-worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.root.resolve()
-    if not args.webui_worker:
-        from deploy.webui_supervisor import supervise
-        return supervise(root, sys.argv[1:], entry=APP_DIR / 'gui.py')
+    files = DailyLogs(root)
+    try:
+        if not args.webui_worker:
+            from deploy.webui_supervisor import supervise
+            return supervise(root, sys.argv[1:], entry=APP_DIR / 'gui.py')
+        with worker_logging(files):
+            files.write('webui', '[WebUI] 正在初始化网页服务')
+            return run_worker(root, args)
+    except Exception as exc:
+        detail = redact(traceback.format_exc())
+        if args.webui_worker:
+            files.write('webui', detail, 'error')
+        # WarshipLauncher reads this exact marker from the current day's GUI log.
+        files.write('gui', f'[GUI] AzurPilot Web服务启动失败：{exc}', 'error')
+        try:
+            (root / 'log' / 'startup-error.txt').write_text(detail, encoding='utf-8')
+        except OSError:
+            pass  # Preserve the original startup exception even if the file is locked.
+        raise
 
+
+def run_worker(root, args):
     # The supervisor must not import native runtime libraries: on Windows they
     # need to be released when this worker exits for dependency installation.
     import uvicorn
@@ -53,7 +73,7 @@ def main():
         from deploy.git import Git
         runtime.commit = Git(APP_DIR).run('rev-parse', 'HEAD')
         if migrated:
-            runtime.store.event(f'已复制旧数据 {migrated}；旧目录保留')
+            runtime.store.webui_event(f'已复制旧数据 {migrated}；旧目录保留')
         server = None
 
         def shutdown():
@@ -73,7 +93,7 @@ def main():
             argv += ['--port', str(args.port)]
         runtime.updater = Updater(root, {'port': port, 'argv': argv},
             busy=lambda: runtime.automation.busy or runtime.benchmark['running'],
-            shutdown=shutdown, event=runtime.store.event, quiesce=quiesce,
+            shutdown=shutdown, event=runtime.store.webui_event, quiesce=quiesce,
             stop_event=runtime.stop_event)
         runtime.updater.start_auto_check(runtime.stop_event)
         app = create_app(runtime, key, shutdown)
@@ -84,13 +104,14 @@ def main():
         def open_when_ready():
             while not runtime.stop_event.wait(0.1):
                 if server.started:
-                    webbrowser.open(url)
+                    runtime.store.files.write('gui', f'[GUI] 舰 R 网页服务已启动，端口 {port}')
+                    if not args.no_browser:
+                        webbrowser.open(url)
                     return
                 if server.should_exit:
                     return
 
-        if not args.no_browser:
-            threading.Thread(target=open_when_ready, daemon=True).start()
+        threading.Thread(target=open_when_ready, daemon=True).start()
         try:
             server.run()
         finally:
@@ -99,10 +120,4 @@ def main():
 
 
 if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except Exception:
-        folder = APP_DIR / 'log'
-        folder.mkdir(exist_ok=True)
-        (folder / 'startup-error.txt').write_text(traceback.format_exc(), encoding='utf-8')
-        raise
+    sys.exit(main())

@@ -7,6 +7,10 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
+from module.file_log import DailyLogs, format_line, redact
+
+BANNER_RULE = '═' * 36
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -33,8 +37,7 @@ def hr(title, level=3):
     """AzurPilot section markers. Keep a banner in one event across paging and sorting."""
     title = str(title).upper()
     if level == 0:
-        rule = '═' * 36
-        return f'{rule}\n{title.center(36)}\n{rule}'
+        return f'{BANNER_RULE}\n{title.center(len(BANNER_RULE))}\n{BANNER_RULE}'
     if level in (1, 2):
         rule = ('═' if level == 1 else '─') * 12
         return f'{rule} {title} {rule}'
@@ -57,6 +60,7 @@ def error_context(title, reason, impact, action):
 class Store:
     def __init__(self, root: Path):
         self.root = root
+        self.files = DailyLogs(root)
         root.mkdir(parents=True, exist_ok=True)
         for folder in ('log/error', 'screenshots/samples', 'screenshots/sessions', 'screenshots/runs'):
             (root / folder).mkdir(parents=True, exist_ok=True)
@@ -67,11 +71,30 @@ class Store:
         self.db.execute("CREATE TABLE IF NOT EXISTS samples (id TEXT PRIMARY KEY, time TEXT, label TEXT, metadata TEXT)")
         self.db.commit()
 
-    def event(self, message: str, level="info"):
+    def webui_event(self, message, level='info'):
+        self.event(message, level, source='webui')
+
+    def event(self, message: str, level="info", *, source='warship'):
+        if source == 'warship' and level == 'debug':
+            source = 'warship-debug'
+        message = redact(message)
         with self.lock:
-            self.db.execute("INSERT INTO events(time,level,message) VALUES(?,?,?)", (now(), level, message))
+            moment = datetime.now(timezone.utc)
+            self.db.execute("INSERT INTO events(time,level,message) VALUES(?,?,?)", (moment.isoformat(), level, message))
             self.db.execute("DELETE FROM events WHERE id < (SELECT COALESCE(MAX(id),0)-5000 FROM events)")
             self.db.commit()
+            self.files.write(source, message, level, moment=moment)
+
+    def fault_log(self, reason):
+        """Include the latest task across midnight, bounded by the event history."""
+        with self.lock:
+            rows = self.db.execute("SELECT time, level, message FROM events ORDER BY id DESC")
+            lines = []
+            for stamp, level, message in rows:
+                lines.append(format_line(datetime.fromisoformat(stamp).astimezone(), level, message))
+                if message.startswith(BANNER_RULE + '\n'):
+                    break
+        return ''.join(reversed(lines)) + format_line(datetime.now(), 'error', reason)
 
     def events(self):
         with self.lock:

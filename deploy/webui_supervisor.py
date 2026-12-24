@@ -10,6 +10,8 @@ import re
 import subprocess
 import sys
 
+from module.file_log import DailyLogs
+
 UPDATE_EXIT_CODE = 85
 SUPERVISED_ENV = 'WARSHIP_WEBUI_SUPERVISED'
 
@@ -17,6 +19,8 @@ SUPERVISED_ENV = 'WARSHIP_WEBUI_SUPERVISED'
 def supervise(root, argv, entry=None):
     root = Path(root).resolve()
     entry = Path(entry or root / 'gui.py')
+    files = DailyLogs(root)
+    files.write('gui', '[GUI] 正在启动舰 R 网页服务')
     env = dict(os.environ, **{SUPERVISED_ENV: '1'})
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     process = subprocess.Popen([sys.executable, str(entry), '--webui-worker', *argv],
@@ -32,6 +36,7 @@ def supervise(root, argv, entry=None):
                 process.wait(timeout=5)
             raise
         if code != UPDATE_EXIT_CODE:
+            files.write('gui', f'[GUI] 后台已退出，退出码 {code}', 'error' if code else 'info')
             return code
         request_file = root / 'log' / 'update-request.json'
         try:
@@ -42,6 +47,7 @@ def supervise(root, argv, entry=None):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise ValueError('网页更新请求无效，请重新启动后台后检查更新') from exc
         request_file.unlink()
+        files.write('gui', f'[GUI] 正在安装更新 {target[:8]}，完成后重启网页服务')
         command = [sys.executable, '-m', 'deploy.installer', '--root', str(root),
                    '--restart', '--wait-gui', '--supervised', '--target', target,
                    '--gui-args-file', str(root / 'log' / 'update-arguments.json')]

@@ -9,7 +9,7 @@ class Store:
     def __init__(self):
         self.events = []
 
-    def event(self, message, level='info'):
+    def webui_event(self, message, level='info'):
         self.events.append((level, message))
 
 

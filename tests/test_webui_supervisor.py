@@ -124,6 +124,16 @@ class SupervisorTest(unittest.TestCase):
                 with urllib.request.urlopen(request, timeout=3) as response:
                     self.assertEqual(response.status, 200)
                 self.assertEqual(process.wait(timeout=10), 0)
+                logs = self.root / 'log'
+                gui = next(logs.glob('*_gui.txt')).read_text(encoding='utf-8')
+                web = next(logs.glob('*_webui.txt')).read_text(encoding='utf-8')
+                task = next(logs.glob('*_warship.txt')).read_text(encoding='utf-8')
+                self.assertIn('正在启动舰 R 网页服务', gui)
+                self.assertIn('后台已退出，退出码 0', gui)
+                self.assertIn('已收到退出后台请求', web)
+                self.assertIn('舰R助手', task)
+                self.assertNotIn('已收到退出后台请求', task)
+                self.assertNotIn('supervisor-smoke', gui + web + task)
             finally:
                 if process.poll() is None:
                     subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)

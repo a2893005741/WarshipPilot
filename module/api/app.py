@@ -143,7 +143,7 @@ def create_app(runtime: Runtime, key: str, shutdown):
                     if not settings.settings.enabled and hasattr(runtime.automation, 'cancel_task'):
                         runtime.automation.cancel_task(settings.task)
                 runtime.wake.set()
-                runtime.store.event('已保存任务参数草稿：' + settings.task)
+                runtime.store.webui_event('已保存任务参数草稿：' + settings.task)
                 return JSONResponse(result)
             if action == "legacy-settings":
                 settings = ColorSettingsRequest.model_validate(body)
@@ -226,10 +226,10 @@ def create_app(runtime: Runtime, key: str, shutdown):
                     if launcher.acknowledged(event_id):
                         break
                     await asyncio.sleep(0.1)
-                runtime.store.event('已发送测试通知')
+                runtime.store.webui_event('已发送测试通知')
                 return JSONResponse({'id': event_id, 'acknowledged': launcher.acknowledged(event_id)})
             elif action == "shutdown":
-                runtime.store.event("已收到退出后台请求")
+                runtime.store.webui_event("已收到退出后台请求")
                 shutdown()
             elif action not in ("control", "session-start", "session-stop"):
                 return JSONResponse({"error": "接口不存在"}, status_code=404)
@@ -243,7 +243,7 @@ def create_app(runtime: Runtime, key: str, shutdown):
             message = "设备操作超时，请重试"
         else:
             message = str(exc)[:700]
-        runtime.store.event(message, "warning")
+        runtime.store.webui_event(message, "warning")
         return JSONResponse({"error": message}, status_code=400)
 
     # AzurPilot's WebUI protocol for the reused ALAS frontend (module/api/alas).

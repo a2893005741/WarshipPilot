@@ -269,5 +269,29 @@
     "component": "日志",
     "destination": "module/logger.py",
     "changes": "沿用 hr 分级标题、attr 标签和 error_context 分段格式，适配舰 R 的事件存储，横幅和错误各存为一条记录。"
+  },
+  {
+    "source": "H:\\ALAS\\AzurPilot\\module\\logger.py",
+    "commit": "72d8c62dd811abd098435d83b022dd48a2eec8a5",
+    "sha256": "9ec26a2abba2f374a691786431212deae4c28c40765411ea54a7a37365ec5660",
+    "component": "日志文件",
+    "destination": "module/file_log.py",
+    "changes": "参照本地日期、进程名、毫秒时间戳、按类保留七份及 bak 归档规则，用标准库实现，另将设备与脚本调试日志分开。"
+  },
+  {
+    "source": "H:\\ALAS\\AzurPilot\\gui.py",
+    "commit": "72d8c62dd811abd098435d83b022dd48a2eec8a5",
+    "sha256": "943da8a4b176bcc23d28f372d3677695825d7bcbbd97f60ed0f8ba952c06a85a",
+    "component": "服务日志",
+    "destination": "gui.py",
+    "changes": "参照网页服务独立记录的做法，常驻进程使用舰 R 启动器读取的 gui 文件名。"
+  },
+  {
+    "source": "H:\\ALAS\\AzurPilot\\alas.py",
+    "commit": "72d8c62dd811abd098435d83b022dd48a2eec8a5",
+    "sha256": "b978e14ca72942182ff4fa6d2c1512a3d28dae44248852892ffb7e0868088856",
+    "component": "故障现场",
+    "destination": "module/runtime/runtime.py",
+    "changes": "参考 save_error_log 保存当前任务的 log.txt，使用已有事件库跨日期提取，保留舰 R 的记录编号、截图和 JSON 文件。"
   }
 ]

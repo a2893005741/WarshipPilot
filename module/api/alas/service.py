@@ -14,6 +14,7 @@ import cv2
 from module.api.alas.config_adapter import ConfigAdapter, to_local_text
 from module.api.alas.protocol import ApiError
 from module.config.task_settings import read_tasks
+from module.file_log import redact
 
 INSTANCE = '舰R'
 LEVELS = {'info': 'INFO', 'warning': 'WARNING', 'error': 'ERROR', 'debug': 'DEBUG'}
@@ -185,13 +186,23 @@ class WarshipService:
         folders = sorted((f for f in base.glob('*') if f.is_dir() and len(f.name) == 32),
                          key=lambda f: f.stat().st_mtime, reverse=True)
         entries = [{'id': f.name, 'timestamp': int(f.stat().st_mtime * 1000),
-                    'screenshots': len(list(f.glob('*.png'))), 'has_log': (f / 'events.json').exists()}
+                    'screenshots': len(list(f.glob('*.png'))),
+                    'has_log': (f / 'log.txt').is_file() or (f / 'events.json').is_file()}
                    for f in folders[offset:offset + limit]]
         return {'instance': INSTANCE, 'total': len(folders), 'enabled': True, 'entries': entries}
 
     def error_detail(self, instance, record):
         self.check(instance)
         folder = self.error_folder(record)
+        try:
+            text = (folder / 'log.txt').read_text(encoding='utf-8')
+        except (OSError, ValueError):
+            text = self._legacy_error_log(folder)
+        return {'instance': INSTANCE, 'id': record, 'images': sorted(p.name for p in folder.glob('*.png')),
+                'log': text[-200_000:] if text else None, 'truncated': len(text) > 200_000}
+
+    @staticmethod
+    def _legacy_error_log(folder):
         lines = []
         try:
             state = json.loads((folder / 'state.json').read_text(encoding='utf-8'))
@@ -203,9 +214,7 @@ class WarshipService:
                 lines.append(f"{event.get('time', '')} {event.get('level', '')} {event.get('message', '')}")
         except (OSError, ValueError):
             pass
-        text = '\n'.join(lines)
-        return {'instance': INSTANCE, 'id': record, 'images': sorted(p.name for p in folder.glob('*.png')),
-                'log': text[-200_000:] if text else None, 'truncated': len(text) > 200_000}
+        return redact('\n'.join(lines))
 
     def error_file(self, instance, record, name):
         self.check(instance)
@@ -213,10 +222,15 @@ class WarshipService:
         if '/' in name or '\\' in name or name.startswith('.'):
             raise ApiError('INVALID_PARAMS', '文件名不正确')
         path = folder / name
-        if not path.is_file():
+        if path.is_file():
+            data = path.read_bytes()
+        elif name == 'log.txt' and (folder / 'events.json').is_file():
+            # Older records advertised a log but only stored the events as JSON.
+            data = self._legacy_error_log(folder).encode('utf-8')
+        else:
             raise ApiError('NOT_FOUND', '文件不存在')
         media = 'image/png' if name.endswith('.png') else 'application/json' if name.endswith('.json') else 'text/plain'
-        return {'filename': name, 'content': base64.b64encode(path.read_bytes()).decode(), 'media_type': media}
+        return {'filename': name, 'content': base64.b64encode(data).decode(), 'media_type': media}
 
     # --- deploy settings (config/deploy.yaml) ---------------------------------------------
     SETTINGS = [
@@ -267,7 +281,7 @@ class WarshipService:
             config.save_deploy(deploy)
         if 'WebUI.AccessCode' in updated:
             self.runtime.access_code = values['WebUI.AccessCode']
-            self.runtime.store.event('访问密码已修改，立即生效')
+            self.runtime.store.webui_event('访问密码已修改，立即生效')
         return {'updated': updated}
 
     # --- updater -------------------------------------------------------------------------

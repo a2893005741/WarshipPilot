@@ -26,5 +26,5 @@ def check_lan_access(store, host, port, run=subprocess.run, platform=os.name):
     if platform != 'nt' or str(host).strip() in LOOPBACK:
         return
     if lan_rule_present(run) is False:
-        store.event(f'局域网可能无法访问控制台：Windows 防火墙没有放行端口 {port}。'
-                    '请以管理员身份运行 deploy\\launcher\\allow-lan-access.ps1（只允许本地子网）。', 'warning')
+        store.webui_event(f'局域网可能无法访问控制台：Windows 防火墙没有放行端口 {port}。'
+                          '请以管理员身份运行 deploy\\launcher\\allow-lan-access.ps1（只允许本地子网）。', 'warning')

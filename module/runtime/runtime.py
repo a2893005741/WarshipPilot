@@ -21,7 +21,8 @@ from module.device.adb_client import Adb, find_adb, mumu12_alias_port
 from module.device.mumu import MuMuInstance
 from module.exception import EmulatorNotRunningError
 from module.version import VERSION
-from module.logger import Store, atomic_json, now
+from module.file_log import redact
+from module.logger import Store, atomic_json, atomic_text, now
 from module.config.config import Config
 from module.stats.store import StatsStore
 from module.vision.legacy import ColorProfile, LegacyVision
@@ -665,6 +666,7 @@ class Runtime:
         return self.state()["legacy"]
 
     def save_fault(self, reason: str):
+        reason = redact(reason)
         with self.lock:
             fid = uuid.uuid4().hex
             folder = self.store.root / "log" / "error" / fid
@@ -673,6 +675,10 @@ class Runtime:
             if self.frame:
                 (folder / "last-frame.png").write_bytes(self.frame["png"])
             atomic_json(folder / "events.json", self.store.events())
+            try:
+                atomic_text(folder / 'log.txt', self.store.fault_log(reason))
+            except OSError:
+                self.store.event('故障日志文本写入失败，可查看故障记录中的历史事件', 'warning')
         self.store.event(f"已保存故障现场：{reason}", "debug")
         return fid
 
