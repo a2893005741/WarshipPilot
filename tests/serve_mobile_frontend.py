@@ -7,7 +7,9 @@ import uvicorn
 
 from module.api.app import create_app
 from module.config.task_settings import TaskDraft, save_task
+from module.logger import attr, hr
 from module.runtime.runtime import Runtime
+from module.runtime.task_log import task_failure
 
 
 def idle(runtime):
@@ -22,7 +24,12 @@ if __name__ == '__main__':
         save_task(root, 'reward', TaskDraft(enabled=True))
         runtime = Runtime(root, resources)
         runtime.store.event('手机端界面验证：使用独立配置，不连接模拟器。')
-        runtime.store.event('[远征] tap 123,456', 'debug')
-        runtime.store.event('[远征] 等待重试', 'warning')
+        runtime.store.event(attr('调度器', '开始任务「出征方案 C」'))
+        runtime.store.event(hr('出征方案 C', 0))
+        runtime.store.event(attr('关卡', '6-1'))
+        runtime.store.event(attr('舰队', '第二舰队'))
+        runtime.store.event('[出征方案 C] tap 123,456', 'debug')
+        runtime.store.event(hr('第 1 战', 2))
+        runtime.store.event(task_failure('sortie', '画面无变化', '本轮任务已停止，10 分钟后重试', 1), 'warning')
         app = create_app(runtime, 'mobile-e2e', lambda: None)
         uvicorn.run(app, host='127.0.0.1', port=22393, access_log=False)

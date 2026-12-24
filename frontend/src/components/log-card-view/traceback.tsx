@@ -309,7 +309,7 @@ const ErrorContextCard = memo(
             <span className="card-time">{card.time}</span>
           </div>
           <div className="card-actions">
-            <CopyButton text={card.rawText} label="复制错误现场" />
+            <CopyButton text={card.rawText} />
           </div>
         </div>
 

@@ -8,8 +8,8 @@ import uuid
 
 from module.legacy.vm import LegacyHalt, LegacyVM, SORTIE_PLANS, identifier, text
 from module.runtime.native import NATIVE_TASKS, NativeRun
-from module.runtime.task_log import NAMES, failure_message, start_message, wait_message
-from module.logger import atomic_json, now
+from module.runtime.task_log import NAMES, failure_details, task_details, task_end, task_failure, wait_message
+from module.logger import atomic_json, attr, hr, now
 from module.config.task_settings import read_tasks
 from module.config.config import Config
 
@@ -164,11 +164,20 @@ class TaskController:
         return self.vm is not None or self.native is not None
 
     def event(self, message):
-        self.runtime.store.event('[调度] ' + message)
+        self.runtime.store.event(attr('调度器', message.removeprefix('调度器')))
 
     def task_event(self, message, level='info'):
         name = NAMES.get(self.result['task'], '任务')
-        self.runtime.store.event(f'[{name}] {message}', level)
+        self.runtime.store.event(attr(name, message), level)
+
+    def log_start(self, details):
+        self.runtime.store.event(hr(self.result['name'], 0))
+        for name, value in details.items():
+            self.runtime.store.event(attr(name, value))
+
+    def log_end(self, due, disabled):
+        scheduled = self.scheduler and self.result['settings'].get('enabled')
+        self.runtime.store.event(task_end(self.result['task'], due, disabled, scheduled))
 
     def vm_log(self, message):
         self.task_event(message, 'debug')
@@ -176,7 +185,7 @@ class TaskController:
         if wait and wait != self.last_wait:
             self.last_wait = wait
             self.result['action'] = wait
-            self.task_event(wait)
+            self.runtime.store.event(attr('等待', wait))
         elif message.startswith('已保存截图：'):
             self.task_event('已保存捞船截图')
 
@@ -193,11 +202,11 @@ class TaskController:
             self.result['action'] = '正在处理' + value
             self.task_event('当前页面：' + value, 'debug')
             if value == '战斗中' and self.result['task'] not in SORTIE_PLANS:
-                self.task_event('正在战斗')
+                self.runtime.store.event(hr('正在战斗', 2))
             elif value == '捞到船':
-                self.task_event('获得舰船')
+                self.runtime.store.event(hr('获得舰船'))
             elif value == '决战换票':
-                self.task_event('正在兑换决战票')
+                self.runtime.store.event(hr('兑换决战票'))
             if value == '继续远征确认':
                 self.result['collected'] += 1
             if self.result.get('settings',{}).get('save_screenshots') and self.runtime.frame:
@@ -224,7 +233,9 @@ class TaskController:
         vm = LegacyVM(self.runtime.resources, self.runtime.store.root, task, settings, self.vm_log, self.page,
                       progress=self.progress)
         self.last_wait = ''
-        self.result = {'status': 'running', 'task': task, 'name': NAMES[task], 'page': '', 'action': start_message(task, vm.config),
+        details = task_details(task, vm.config)
+        self.result = {'status': 'running', 'task': task, 'name': NAMES[task], 'page': '',
+                       'action': '，'.join(details.values()) or '开始执行',
                        'inputs': 0, 'collected': 0, 'battles': 0, 'error': '',
                        'id': uuid.uuid4().hex, 'started': now(), 'settings': settings}
         self.vm = vm
@@ -234,7 +245,7 @@ class TaskController:
         self.touch = None
         self.clicks.clear()
         self.page_time = time.monotonic()
-        self.task_event(self.result['action'])
+        self.log_start(details)
         self.persist()
 
     def start_native(self, task, settings):
@@ -247,17 +258,10 @@ class TaskController:
                        'methods': {'screenshot': self.runtime.emulator.config.Emulator_ScreenshotMethod,
                                    'control': self.runtime.emulator.config.Emulator_ControlMethod}}
         self.native = run
-        self.task_event(self.result['action'])
+        self.log_start({'检查': '远征舰队'})
         self.task_event(f'截图 {self.result["methods"]["screenshot"]} · 控制 {self.result["methods"]["control"]}', 'debug')
         run.start()
         self.persist()
-
-    def schedule_note(self, due, disabled):
-        if disabled:
-            return '，任务已关闭'
-        if not self.result['settings'].get('enabled') or not self.scheduler:
-            return ''
-        return f'，下次检查 {due.astimezone():%m-%d %H:%M}'
 
     def native_done(self, run, status):
         # Called from the worker thread.
@@ -284,10 +288,10 @@ class TaskController:
                     self.due[task] = due.isoformat()
                 self.save_due()
                 collected = self.result['collected']
-                outcome = f'已收取 {collected} 次远征' if collected else '检查完成'
+                outcome = f'已收取 {collected} 次远征' if collected else '本轮没有收取远征'
                 if getattr(result, 'redeployed', 0):
                     outcome += f'，继续派遣 {result.redeployed} 次'
-                self.task_event(f'{outcome}。{reason}{self.schedule_note(due, disabled_while_running)}')
+                self.runtime.store.event(attr('收取', outcome))
                 if getattr(result, 'chapters', None):
                     mode = MODES.get(getattr(result, 'mode', ''), '')
                     self.task_event(f'逐章倒计时（{mode}）：' + chapter_summary(result.chapters), 'debug')
@@ -315,7 +319,9 @@ class TaskController:
                     if sg:
                         gains.append(f'大成功 {sg} 次')
                     if gains:
-                        self.task_event(f'本轮收益（已记录 {len(rewards)} 次）' + '、'.join(gains))
+                        self.runtime.store.event(attr('收益', '、'.join(gains) + f'（已记录 {len(rewards)} 次）'))
+                self.runtime.store.event(attr('远征', reason))
+                self.log_end(due, disabled_while_running)
             elif status == 'stopped':
                 self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())
             else:
@@ -351,7 +357,7 @@ class TaskController:
             self.runtime.auto_connect_enabled = True
             self.runtime.next_connect = 0
             self.save_due()
-            self.event('调度器已启动' + ('' if self.runtime.serial else '，正在连接模拟器'))
+            self.event('已启动' + ('' if self.runtime.serial else '，正在连接模拟器'))
         elif action == 'scheduler-stop':
             self.scheduler = False
             self.save_due()
@@ -428,11 +434,10 @@ class TaskController:
     def report_fault(self, message):
         task = self.result.get('task')
         self.task_event(message[:700], 'debug')
-        summary = failure_message(message)
         if self.scheduler and task:
-            self.task_failed(task, summary)
+            self.task_failed(task, message)
         else:
-            self.task_event('任务已停止，' + summary, 'error')
+            self.runtime.store.event(task_failure(task, message, '本轮任务已停止'), 'error')
 
     def task_failed(self, task, message):
         """A failed task is retried later instead of stopping the scheduler;
@@ -442,13 +447,15 @@ class TaskController:
             self.scheduler = False
             launcher = getattr(self.runtime, 'launcher', None)
             if launcher:
+                reason, action = failure_details(message)
                 launcher.publish({'instance': '舰R', 'title': '调度器已停止',
-                                  'content': f'{NAMES.get(task, task)} 连续失败 {self.failures[task]} 次：{message[:200]}'})
-            self.runtime.store.event(f'[{NAMES[task]}] 连续失败 {self.failures[task]} 次，调度器已停止。{message[:200]}', 'error')
+                                  'content': f'{NAMES.get(task, task)} 连续失败 {self.failures[task]} 次，{reason}。{action}'})
+            impact, level = '调度器已停止', 'error'
         else:
             retry = read_tasks(self.runtime.store.root)[task]['interval_minutes'] if task in ('exercise', 'decisive') else 10
             self.due[task] = (datetime.now(timezone.utc) + timedelta(minutes=retry)).isoformat()
-            self.runtime.store.event(f'[{NAMES[task]}] 第 {self.failures[task]} 次失败，{retry} 分钟后重试。{message[:200]}', 'warning')
+            impact, level = f'本轮任务已停止，{retry} 分钟后重试', 'warning'
+        self.runtime.store.event(task_failure(task, message, impact, self.failures[task]), level)
         self.save_due()
 
     def persist(self):
@@ -463,7 +470,13 @@ class TaskController:
         ready=[(c['priority'],k) for k,c in tasks.items() if k in SUPPORTED and c['enabled'] and
                ((k not in self.due and local>=c['start_time']) or
                 (k in self.due and datetime.fromisoformat(self.due[k]) <= current))]
-        if ready:self.start(min(ready)[1])
+        if ready:
+            ready.sort()
+            if len(ready) > 1:
+                self.runtime.store.event(attr('待处理', '、'.join(NAMES[k] for _, k in ready)))
+            task = ready[0][1]
+            self.event(f'开始任务「{NAMES[task]}」')
+            self.start(task)
 
     @staticmethod
     def screen_point(x, y):
@@ -576,12 +589,12 @@ class TaskController:
             else:
                 raise RuntimeError(f'原函数已返回，但未命中已知结束条件（战斗 {battles} 次），保留现场供核对')
             state['出征结束'] = sortie_end
-            extra = f'战斗 {battles} 次，快修 {repairs} 次，换船 {swaps} 次。'
+            extra = f'战斗 {battles} 次，快修 {repairs} 次，换船 {swaps} 次'
         if task == 'decisive':
             record = self.vm.globals[identifier('TABLE')]
             bosses = int(record['决战BOSS次数'.encode()] or 0)
             self.result['battles'] = bosses
-            extra = f'今日已打 {bosses} 次 BOSS。'
+            extra = f'今日已打 {bosses} 次 BOSS'
             reason_text = text(self.vm.globals[identifier('挂远征原因')] or b'')
             if reason_text:
                 self.task_event(reason_text, 'debug')
@@ -602,7 +615,11 @@ class TaskController:
             self.due[task] = due.isoformat()
         self.save_due()
         self.failures.pop(task, None)
-        self.task_event(f'{extra}{reason}{self.schedule_note(due, disabled_while_running)}')
+        if extra:
+            self.runtime.store.event(hr('战斗结算', 1))
+            self.runtime.store.event(attr('统计', extra))
+        self.runtime.store.event(attr('结果', reason))
+        self.log_end(due, disabled_while_running)
         self.vm = None
         self.persist()
 
@@ -618,7 +635,7 @@ class TaskController:
                     plan = SORTIE_PLANS[self.result['task']]
                     battles = int(self.vm.globals[identifier(plan['battles'])] or 0)
                     if battles > self.result['battles']:
-                        self.task_event(f'本轮战斗 {battles} 次')
+                        self.runtime.store.event(hr(f'第 {battles} 战', 2))
                     self.result['battles'] = battles
                 elif self.result['task'] == 'decisive':
                     self.result['battles'] = int(self.vm.globals[identifier('TABLE')]['决战BOSS次数'.encode()] or 0)

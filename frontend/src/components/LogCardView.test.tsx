@@ -33,6 +33,27 @@ import {
 } from './LogCardView'
 
 describe('LogCardView 块级聚合器与卡片组件', () => {
+  it('保留单条任务横幅、战斗阶段、倒计时和带时间戳的错误标题', () => {
+    const messages = [
+      '════════════\n   出征方案 C   \n════════════',
+      '──────────── 第 1 战 ────────────',
+      '[远征] 最早 0:01:40 后结束',
+      '[调度器] 下次检查 12-24 12:02',
+      '[错误] 战役执行失败\n原因：画面没有变化\n影响：10 分钟后重试\n建议：检查游戏',
+    ]
+    const cards = aggregateEntriesToCards(messages.map((message, id) => {
+      const level = id === 4 ? 'WARNING' : 'INFO'
+      return {id, level, text: level + ' 2026-12-24 12:00:00 │ ' + message}
+    }))
+    expect(cards).toMatchObject([
+      {type: 'system_banner', title: '出征方案 C'},
+      {type: 'stage_header', title: '第 1 战', level: 2},
+      {type: 'single', message: messages[2]},
+      {type: 'single', message: messages[3]},
+      {type: 'error_context', title: '战役执行失败', reason: '画面没有变化', impact: '10 分钟后重试', action: '检查游戏'},
+    ])
+  })
+
   it('正确将三行式 hr(0) 规则聚合成单个系统横幅卡片', () => {
     const entries = [
       { id: 1, level: 'INFO', text: '═'.repeat(60) },

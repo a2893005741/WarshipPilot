@@ -29,6 +29,31 @@ def atomic_text(path: Path, value):
         Path(temporary).unlink(missing_ok=True)
 
 
+def hr(title, level=3):
+    """AzurPilot section markers. Keep a banner in one event across paging and sorting."""
+    title = str(title).upper()
+    if level == 0:
+        rule = '═' * 36
+        return f'{rule}\n{title.center(36)}\n{rule}'
+    if level in (1, 2):
+        rule = ('═' if level == 1 else '─') * 12
+        return f'{rule} {title} {rule}'
+    return f'<<< {title} >>>'
+
+
+def attr(name, value):
+    return f'[{name}] {value}'
+
+
+def error_context(title, reason, impact, action):
+    return '\n'.join((
+        f'[错误] {title}',
+        f'原因：{reason}',
+        f'影响：{impact}',
+        f'建议：{action}',
+    ))
+
+
 class Store:
     def __init__(self, root: Path):
         self.root = root
@@ -85,11 +110,11 @@ class _Logger:
 
     @staticmethod
     def attr(name, text):
-        _log.info('[%s] %s', name, text)
+        _log.info(attr(name, text))
 
     @staticmethod
     def hr(title, level=3):
-        _log.info('==== %s ====', title)
+        _log.info(hr(title, level))
 
 
 logger = _Logger()

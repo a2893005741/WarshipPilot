@@ -261,5 +261,13 @@
     "component": "scrcpy server",
     "destination": "bin/scrcpy/scrcpy-server-v1.20.jar",
     "changes": "原样"
+  },
+  {
+    "source": "H:\\ALAS\\AzurPilot\\module\\logger.py",
+    "commit": "72d8c62dd811abd098435d83b022dd48a2eec8a5",
+    "sha256": "9ec26a2abba2f374a691786431212deae4c28c40765411ea54a7a37365ec5660",
+    "component": "日志",
+    "destination": "module/logger.py",
+    "changes": "沿用 hr 分级标题、attr 标签和 error_context 分段格式，适配舰 R 的事件存储，横幅和错误各存为一条记录。"
   }
 ]

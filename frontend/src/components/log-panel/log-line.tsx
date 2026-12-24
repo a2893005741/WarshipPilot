@@ -18,7 +18,8 @@ import { logLevelLabel } from './prefs'
  */
 export const LogLine = memo(function LogLine({entry, search, isCenter, fresh}: {entry: LogEntry; search: string; isCenter?: boolean; fresh?: boolean}) {
   const rawText = entry.text.replace(/[\r\n]+$/, '')
-  const trimmed = rawText.trim()
+  const logMatch = LOG_LINE_RE.exec(rawText)
+  const trimmed = (logMatch?.[4] ?? rawText).trim()
   const freshClass = fresh ? ' motion-enter' : ''
 
   const isPureRule = PURE_RULE_RE.test(trimmed)
@@ -47,7 +48,6 @@ export const LogLine = memo(function LogLine({entry, search, isCenter, fresh}: {
     ) : null
   }
 
-  const logMatch = LOG_LINE_RE.exec(rawText)
   if (logMatch) {
     const levelStr = logMatch[1]
     const dateStr = logMatch[2]

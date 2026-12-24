@@ -35,14 +35,16 @@
 .native-log-table tbody tr:nth-child(even) {background: color-mix(in srgb, var(--surface-muted) 35%, transparent)}
 
 /* 错误与自愈指南卡片 */
-.error-header {background: #ef444410}
+.error-header {background: #ef444410; gap: 8px}
+.error-header .card-title {flex-wrap: wrap; row-gap: 2px}
+.error-header .card-actions {flex-shrink: 0; white-space: nowrap}
 .error-title {color: #ef4444; font-weight: 600}
 .error-body {display: flex; flex-direction: column; gap: 8px}
-.error-section {display: flex; gap: 8px; font-size: 11px; align-items: flex-start}
+.error-section {display: flex; gap: 8px; font-size: 12px; align-items: flex-start}
 .error-tag {min-width: 52px; text-align: center; font-size: 10px; font-weight: 600; padding: 1px 4px; border-radius: 3px; flex-shrink: 0}
-.tag-reason {background: #f9731620; color: #f97316}
-.tag-impact {background: #eab30820; color: #eab308}
-.tag-action {background: #22c55e20; color: #22c55e}
+.tag-reason {background: #f9731620; color: color-mix(in srgb, #f97316 45%, var(--text))}
+.tag-impact {background: #eab30820; color: color-mix(in srgb, #eab308 40%, var(--text))}
+.tag-action {background: #22c55e20; color: color-mix(in srgb, #22c55e 45%, var(--text))}
 .tag-exc {background: #ef444420; color: #ef4444}
 .section-action {background: #22c55e10; padding: 6px 10px; border-radius: 6px; border: 1px dashed #22c55e40}
 .text-action {font-weight: 600; color: var(--theme-success, #15803d)}

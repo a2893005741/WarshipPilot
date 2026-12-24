@@ -4,7 +4,11 @@
  */
 
 import type { LogEntry } from '../../api/types'
+import { RULE_RE } from '../log-panel/buffer'
 import { extractLogMessage } from './tokens'
+
+const BANNER_RE = /^═{10,}\r?\n[ \t]*([^\r\n]+?)[ \t]*\r?\n═{10,}$/
+const ATTR_RE = /^([^:\n]{2,22}):[ \t]+(.+)$/
 
 function isAsciiDigits(value: string, minLength: number, maxLength: number): boolean {
   if (value.length < minLength || value.length > maxLength) return false
@@ -154,16 +158,22 @@ export function aggregateSlice(
     const trimmedMsg = message.trim()
 
     // 1. 系统级横幅（Level 0 HR：═ + 居中文本 + ═）。
-    if (
-      trimmedMsg.includes('═'.repeat(10)) &&
-      index + 2 < entries.length
-    ) {
+    const banner = BANNER_RE.exec(trimmedMsg)?.[1]
+    if (banner) {
+      const card: CardItem = { type: 'system_banner', id: entry.id, time, title: banner, rawText: entry.text }
+      index++
+      cards.push(card)
+      ranges.push({ card, start: cardStart, end: index })
+      continue
+    }
+    // 兼容分三条写入的横幅，避免把两个阶段标题之间的正文误当成任务名。
+    if (/^═{10,}$/.test(trimmedMsg) && index + 2 < entries.length) {
       const nextEntry1 = entries[index + 1]
       const nextEntry2 = entries[index + 2]
       if (nextEntry1 && nextEntry2) {
       const next1 = extractLogMessage(nextEntry1.text).message.trim()
       const next2 = extractLogMessage(nextEntry2.text).message.trim()
-      if (next2.includes('═'.repeat(10)) && next1 && !next1.includes('═')) {
+      if (/^═{10,}$/.test(next2) && next1 && !next1.includes('═')) {
         const card: CardItem = {
           type: 'system_banner',
           id: entry.id,
@@ -180,7 +190,7 @@ export function aggregateSlice(
     }
 
     // 2. 任务/阶段带线标题（Level 1/2 HR：═ TITLE ═ + 紧随其后的同名 INFO）。
-    const ruleMatch = /^[═─]{3,}\s*(.*?)\s*[═─]{3,}$/.exec(trimmedMsg)
+    const ruleMatch = RULE_RE.exec(trimmedMsg)
     const ruleTitle = ruleMatch?.[1]?.trim()
     if (ruleMatch && ruleTitle) {
       const title = ruleTitle
@@ -366,7 +376,7 @@ export function aggregateSlice(
     }
 
     // 7. 连续右对齐属性块（attr_align: key: val）。
-    const attrMatch = /^\s*([^:\n]{2,22}):\s*(.+)$/.exec(trimmedMsg)
+    const attrMatch = ATTR_RE.exec(trimmedMsg)
     const attrKey = attrMatch?.[1]
     const attrValue = attrMatch?.[2]
     if (attrMatch && attrKey !== undefined && attrValue !== undefined && !trimmedMsg.startsWith('http') && !trimmedMsg.startsWith('E:') && !trimmedMsg.startsWith('C:')) {
@@ -378,7 +388,7 @@ export function aggregateSlice(
         const rowEntry = entries[rIdx]
         if (!rowEntry) break
         const rMsg = extractLogMessage(rowEntry.text).message.trim()
-        const nextAttr = /^\s*([^:\n]{2,22}):\s*(.+)$/.exec(rMsg)
+        const nextAttr = ATTR_RE.exec(rMsg)
         const nextKey = nextAttr?.[1]
         const nextValue = nextAttr?.[2]
         if (nextAttr && nextKey !== undefined && nextValue !== undefined && !rMsg.startsWith('http') && !rMsg.startsWith('E:') && !rMsg.startsWith('C:')) {
@@ -467,7 +477,7 @@ export function aggregateSlice(
 
     // 9. 统一错误上下文（error_context）：包含 [错误] 与 原因/建议。
     if (raw.includes('[错误]') && (raw.includes('原因：') || raw.includes('建议：'))) {
-      const lines = raw.split('\n')
+      const lines = message.split('\n')
       let title = '运行时异常'
       let reason = ''
       let impact = ''

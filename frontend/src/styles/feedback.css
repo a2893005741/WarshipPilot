@@ -1,9 +1,11 @@
 /* 反馈域 —— B1 自 components.css:276-311 保序拆分，规则文本逐字未改（横幅、toast、modal、form-stack、toggle、input-icon） */
 /* 系统横幅与阶段卡片 */
-.system-banner-card {text-align: center; padding: 10px 0; margin: 6px 0; border: 0; background: transparent; box-shadow: none}
-.banner-double-rule {height: 2px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 4px 0}
+.log-card.system-banner-card, .log-card.stage-header-card {border: 0; border-radius: 0; background: transparent; box-shadow: none}
+.system-banner-card {text-align: center; padding: 4px 0}
+.banner-double-rule {height: 4px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin: 4px 0}
 .banner-title-text {font-size: 13px; font-weight: 700; letter-spacing: 2px; color: var(--accent)}
-.stage-header-card {display: flex; align-items: center; gap: 12px; margin: 6px 0; border: 0; background: transparent; box-shadow: none}
+.stage-header-card {display: flex; align-items: center; gap: 12px; margin: 4px 0}
+.stage-header-card.level-1 .stage-rule-bar {height: 4px; border-block: 1px solid var(--border); background: transparent}
 .stage-rule-bar {flex: 1; height: 1px; background: var(--border)}
 .stage-title-wrap {display: flex; align-items: center; gap: 8px}
 .stage-title {font-weight: 700; font-size: 12px; color: var(--text); padding: 0 4px}

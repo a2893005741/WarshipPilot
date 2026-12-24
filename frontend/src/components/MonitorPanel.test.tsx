@@ -22,6 +22,12 @@ describe('MonitorPanel 截图视图的最近日志', () => {
     expect(compactLine(line(1, '═'.repeat(60)))).toBeNull()
     expect(compactLine(line(2, '─'.repeat(40)))).toBeNull()
     expect(compactLine(line(3, '   '))).toBeNull()
+    expect(compactLine(line(4, 'INFO 12:00:00 │ ════════════'))).toBeNull()
+  })
+
+  it('监控摘要只保留任务名和时间', () => {
+    expect(compactLine(line(1, 'INFO 12:00:00 │ ════════════\n   远征   \n════════════')))
+      .toMatchObject({time: '12:00:00', text: '远征'})
   })
 
   it('带标题的分割线只保留标题', () => {

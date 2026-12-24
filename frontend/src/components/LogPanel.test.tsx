@@ -89,6 +89,14 @@ describe('LogPanel 日志解析与渲染', () => {
     expect(htmlCenterByContext).toContain('COMMISSION')
   })
 
+  it('经典模式从带时间戳的任务横幅中提取标题', () => {
+    const text = 'INFO 2026-12-24 12:00:00 │ ════════════\n   出征方案 C   \n════════════'
+    const html = renderToStaticMarkup(<LogLine entry={{id: 1, level: 'INFO', text}} search="" />)
+    expect(html).toContain('rule-double')
+    expect(html).toContain('出征方案 C')
+    expect(html).not.toContain('═')
+  })
+
   it('level=1 与 level=2 带线标题正确渲染两端横线', () => {
     const level1Text = '═'.repeat(20) + ' COMMISSION ' + '═'.repeat(20)
     expect(RULE_RE.test(level1Text)).toBe(true)

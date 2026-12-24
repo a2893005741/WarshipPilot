@@ -35,20 +35,17 @@ export interface CompactLine {
 export function compactLine(entry: LogEntry): CompactLine | null {
   if (entry.level === 'DEBUG') return null
   const raw = entry.text.replace(/[\r\n]+/g, ' ').trim()
-  if (!raw || PURE_RULE_RE.test(raw)) return null
-  const rule = RULE_RE.exec(raw)
-  const ruleTitle = rule?.[1]
-  if (rule && ruleTitle !== undefined) return {id: entry.id, level: entry.level.toLowerCase(), time: '', text: ruleTitle}
   const log = LOG_LINE_RE.exec(raw)
-  const level = log?.[1]
+  const message = (log?.[4] ?? raw).trim()
+  if (!message || PURE_RULE_RE.test(message)) return null
   const date = log?.[2]
   const time = log?.[3]
-  const message = log?.[4]
-  if (log && level !== undefined && time !== undefined && message !== undefined) {
-    return {id: entry.id, level: level.toLowerCase(), time: `${date ? `${date} ` : ''}${time}`, text: message}
+  return {
+    id: entry.id,
+    level: (log?.[1] ?? entry.level).toLowerCase(),
+    time: [date, time].filter(Boolean).join(' '),
+    text: RULE_RE.exec(message)?.[1] ?? message,
   }
-  // Traceback 等原始行格式不固定，整体折成一行。
-  return {id: entry.id, level: entry.level.toLowerCase(), time: '', text: raw}
 }
 
 /** 按 id 合并增量，服务端重置游标时整体替换，最后只保留尾部若干条。 */
