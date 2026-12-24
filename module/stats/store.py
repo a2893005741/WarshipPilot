@@ -1,4 +1,5 @@
 """SQLite storage and aggregation for resource snapshots and expedition rewards."""
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -6,9 +7,10 @@ import sqlite3
 import threading
 
 from module.stats.catalog import (
+    CATALOG_VERSION,
     EXPEDITION_CATALOG,
+    EXPEDITION_PLANNER_REFERENCE,
     ITEM_ORDER,
-    ExpeditionSpec,
     calc_24h_theory,
     get_expedition,
     get_item_name,
@@ -757,19 +759,23 @@ class StatsStore:
         theory_24h = []
         for spec in EXPEDITION_CATALOG:
             ov = overrides.get(spec.id)
-            effective = ExpeditionSpec(
-                id=spec.id,
-                chapter=spec.chapter,
-                slot=spec.slot,
-                name=spec.name,
-                duration_minutes=ov['duration_minutes'] if ov and ov['duration_minutes'] else spec.duration_minutes,
-                fuel=ov['fuel'] if ov and ov['fuel'] is not None else spec.fuel,
-                ammo=ov['ammo'] if ov and ov['ammo'] is not None else spec.ammo,
-                steel=ov['steel'] if ov and ov['steel'] is not None else spec.steel,
-                bauxite=ov['bauxite'] if ov and ov['bauxite'] is not None else spec.bauxite,
-                item_id=ov['item_id'] if ov and ov['item_id'] is not None else spec.item_id,
-                item_count=ov['item_count'] if ov and ov['item_count'] is not None else spec.item_count,
-            )
+            if ov:
+                eff_item_id = ov['item_id'] if ov['item_id'] is not None else spec.item_id
+                eff_item_count = ov['item_count'] if ov['item_count'] is not None else spec.item_count
+                eff_great_item_count = 0 if (not eff_item_id or eff_item_count == 0) else spec.great_item_count
+                effective = replace(
+                    spec,
+                    duration_minutes=ov['duration_minutes'] if ov['duration_minutes'] else spec.duration_minutes,
+                    fuel=ov['fuel'] if ov['fuel'] is not None else spec.fuel,
+                    ammo=ov['ammo'] if ov['ammo'] is not None else spec.ammo,
+                    steel=ov['steel'] if ov['steel'] is not None else spec.steel,
+                    bauxite=ov['bauxite'] if ov['bauxite'] is not None else spec.bauxite,
+                    item_id=eff_item_id,
+                    item_count=eff_item_count,
+                    great_item_count=eff_great_item_count,
+                )
+            else:
+                effective = spec
             row = calc_24h_theory(effective, multiplier=multiplier)
             actual = actual_by_id.get(spec.id)
             obs = observed_by_id.get(spec.id)
@@ -802,6 +808,8 @@ class StatsStore:
             'mode': mode,
             'extraBonus': float(extra_bonus),
             'multiplier': round(multiplier, 4),
+            'catalogVersion': CATALOG_VERSION,
+            'plannerReference': EXPEDITION_PLANNER_REFERENCE,
             'actual24hSummary': self._expedition_totals_since(since_iso=since_24h),
             'actual24h': actual_24h,
             'hourly24': hourly_24,

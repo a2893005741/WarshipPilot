@@ -397,11 +397,28 @@ export interface WarshipExpeditionHourly24 {
   fuel: number; ammo: number; steel: number; bauxite: number; total: number
   items?: WarshipItemCounts
 }
+export interface WarshipExpeditionFleetSegment {
+  text: string
+  required: boolean
+}
 export interface WarshipExpedition24hTheory {
   expeditionId: string; chapter: number; slot: number; name: string
   durationMinutes: number; runsPer24h: number
   baseFuel: number; baseAmmo: number; baseSteel: number; baseBauxite: number
   itemId?: string; itemName?: string; baseItemCount?: number
+  greatItemCount?: number
+  normalItemDropNote?: string
+  flagshipLevel?: number
+  admiralExp?: number
+  recommendedFleet?: string
+  fleetSegments?: WarshipExpeditionFleetSegment[]
+  defaultEngineeringBonus?: number
+  defaultTenryuuBonus?: number
+  defaultTatsutaCntBonus?: number
+  defaultBearnBonus?: number
+  topEngineeringBonus?: number | null
+  topEquipBonus?: number
+  topRecommendedFleet?: string
   dailyFuel: number; dailyAmmo: number; dailySteel: number; dailyBauxite: number; dailyTotal: number
   calibrated: boolean
   actualCount: number; actualGreatCount: number; actualGreatRate: number
@@ -414,10 +431,33 @@ export interface WarshipExpedition24hTheory {
   observedAvgSteel: number | null; observedAvgBauxite: number | null
   observedAvgTotal: number | null; observed24hEstimate: number | null
 }
+export interface WarshipExpeditionPlannerReference {
+  version: string
+  sourceNote: string
+  defaultWeights: {fuel: number; ammo: number; steel: number; bauxite: number}
+  engineeringBonuses: Array<{shipType: string; before: string; after: string; note: string}>
+  shipSkills: Array<{name: string; engineering: string; effect: string; unlock: string}>
+  equipBonuses: Array<{name: string; bonus: string; source: string}>
+  equipSummaryNote: string
+  campaignCores: Array<{campaign: string; simpleBase: string; hardBase: string; simpleTotal: string; hardTotal: string; detail: string}>
+  fleetPriorityNote: string
+  formulaNotes: string[]
+  strategyNotes: string[]
+  presetPlans: Array<{
+    id: string
+    name: string
+    description: string
+    preset: 'nga_standard' | 'nga_top' | 'event' | 'pure'
+    squads: Array<Array<{expeditionId: string; hours: number}>>
+    mapOverrides: Record<string, {engineering?: number; tenryuu?: number; tatsutaCnt?: number; bearn?: number; equip?: number}>
+  }>
+}
 export interface WarshipStatsExpedition24h {
   mode: 'normal' | 'great'
   extraBonus: number
   multiplier: number
+  catalogVersion?: string
+  plannerReference?: WarshipExpeditionPlannerReference
   actual24hSummary: WarshipResourceTotals
   actual24h: WarshipExpedition24hActual[]
   hourly24: WarshipExpeditionHourly24[]

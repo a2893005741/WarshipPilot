@@ -26,9 +26,10 @@ import {
   RESOURCE_SERIES_META,
   ResourceTrendChart,
 } from './StatisticsCharts'
+import { ExpeditionPlanner } from './ExpeditionPlanner'
 import './statistics.css'
 
-type StatsTab = 'trend' | 'expeditions' | 'hourly24'
+type StatsTab = 'trend' | 'expeditions' | 'hourly24' | 'planner'
 type ActualSortKey = 'total' | 'count' | 'fuel' | 'ammo' | 'steel' | 'bauxite' | 'avgTotal'
 type TheorySortKey =
   | 'dailyTotal'
@@ -395,9 +396,12 @@ export function Statistics() {
         <button type="button" role="tab" aria-selected={tab === 'hourly24'} className={`ws-stats-tab${tab === 'hourly24' ? ' is-active' : ''}`} onClick={() => setTab('hourly24')}>
           各远征 24h 总收益
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'planner'} className={`ws-stats-tab${tab === 'planner' ? ' is-active' : ''}`} onClick={() => setTab('planner')}>
+          远征规划与排行
+        </button>
       </div>
       <div className="ws-stats-actions">
-        {tab !== 'hourly24' && (
+        {(tab === 'trend' || tab === 'expeditions') && (
           <Select aria-label="统计周期" value={String(days)} onChange={e => {setDays(Number(e.target.value)); setOffset(0)}}>
             {DAY_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
           </Select>
@@ -743,7 +747,12 @@ export function Statistics() {
                     </td>
                     <td className="num">{formatDuration(item.durationMinutes)}</td>
                     <td className="num">{item.runsPer24h}</td>
-                    <td><ItemDropTag itemId={item.itemId} itemName={item.itemName}/></td>
+                    <td>
+                      <span title={item.greatItemCount ? `大成功最多掉落 ${item.greatItemCount} 个` : ''}>
+                        <ItemDropTag itemId={item.itemId} itemName={item.itemName}/>
+                        {item.greatItemCount && item.greatItemCount > 1 ? <span className="ws-item-empty"> (大成×{item.greatItemCount})</span> : null}
+                      </span>
+                    </td>
                     <td className="num">{item.dailyFuel.toLocaleString()}</td>
                     <td className="num">{item.dailyAmmo.toLocaleString()}</td>
                     <td className="num">{item.dailySteel.toLocaleString()}</td>
@@ -809,5 +818,9 @@ export function Statistics() {
         </section>
       )}
     </>}
+
+    {tab === 'planner' && hourly24 && (
+      <ExpeditionPlanner hourly24={hourly24} instance={instance} notify={notify}/>
+    )}
   </div>
 }

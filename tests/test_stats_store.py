@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from module.stats.catalog import EXPEDITION_CATALOG
+from module.stats.catalog import EXPEDITION_CATALOG, calc_nga_expedition_metrics, get_expedition_by_id
 from module.stats.store import StatsStore
 
 
@@ -160,6 +160,83 @@ class StatsStoreTest(unittest.TestCase):
         migrated.record_expedition(10, 1, 221, 0, 1107, 738, great_success=True, item_id='fast_repair', item_count=4)
         exp2 = migrated.expedition_stats(days=3650)
         self.assertEqual(exp2['summary']['items'], {'fast_repair': 4})
+
+    def test_catalog_nga_v24_data_and_formulas(self):
+        self.assertEqual(len(EXPEDITION_CATALOG), 37)
+        spec_7_3 = get_expedition_by_id('7-3')
+        self.assertIsNotNone(spec_7_3)
+        self.assertEqual((spec_7_3.steel, spec_7_3.item_count, spec_7_3.great_item_count), (1200, 1, 2))
+
+        spec_9_4 = get_expedition_by_id('9-4')
+        self.assertIsNotNone(spec_9_4)
+        self.assertEqual(
+            (spec_9_4.fuel, spec_9_4.ammo, spec_9_4.steel, spec_9_4.bauxite, spec_9_4.great_item_count),
+            (450, 0, 550, 30, 3),
+        )
+
+        spec_10_1 = get_expedition_by_id('10-1')
+        self.assertIsNotNone(spec_10_1)
+        self.assertEqual((spec_10_1.item_count, spec_10_1.great_item_count), (1, 4))
+
+        # Keep item_count in {0, 1} for list-page OCR calibration compatibility
+        for spec in EXPEDITION_CATALOG:
+            self.assertIn(spec.item_count, (0, 1))
+
+        m11 = calc_nga_expedition_metrics(get_expedition_by_id('1-1'))
+        self.assertEqual((m11['normalAmmo'], m11['greatAmmo']), (44, 67))
+        self.assertAlmostEqual(m11['expectedAmmo'], 6056.64, places=2)
+        self.assertAlmostEqual(m11['weightedTotal'], 6662.30, places=2)
+        self.assertAlmostEqual(m11['expectedAdmiralExp'], 1358.40, places=2)
+        self.assertAlmostEqual(m11['expectedAffection'], 0.0, places=4)
+
+        m21 = calc_nga_expedition_metrics(get_expedition_by_id('2-1'))
+        self.assertEqual(
+            (m21['normalFuel'], m21['normalAmmo'], m21['normalSteel'], m21['normalBauxite']),
+            (215, 251, 28, 28),
+        )
+        self.assertEqual(
+            (m21['greatFuel'], m21['greatAmmo'], m21['greatSteel'], m21['greatBauxite']),
+            (323, 378, 43, 43),
+        )
+        self.assertAlmostEqual(m21['expectedTotal'], 8903.40, places=2)
+        self.assertAlmostEqual(m21['weightedTotal'], 9428.17, places=2)
+        self.assertAlmostEqual(m21['expectedItems'], 10.98, places=2)
+        self.assertAlmostEqual(m21['expectedAdmiralExp'], 849.00, places=2)
+        self.assertAlmostEqual(m21['expectedAffection'], 5.71, places=2)
+
+        m54 = calc_nga_expedition_metrics(get_expedition_by_id('5-4'))
+        self.assertEqual((m54['normalSteel'], m54['greatSteel']), (210, 315))
+        self.assertAlmostEqual(m54['expectedSteel'], 3477.60, places=2)
+        self.assertAlmostEqual(m54['expectedItems'], 21.12, places=2)
+        self.assertAlmostEqual(m54['expectedAdmiralExp'], 3312.00, places=2)
+        self.assertAlmostEqual(m54['expectedAffection'], 5.49, places=2)
+
+        m94 = calc_nga_expedition_metrics(spec_9_4)
+        self.assertEqual((m94['normalFuel'], m94['normalSteel'], m94['normalBauxite']), (543, 664, 36))
+        self.assertEqual((m94['greatFuel'], m94['greatSteel'], m94['greatBauxite']), (815, 996, 54))
+        self.assertAlmostEqual(m94['expectedTotal'], 10891.44, places=2)
+        self.assertAlmostEqual(m94['weightedTotal'], 9304.13, places=2)
+        self.assertAlmostEqual(m94['expectedItems'], 17.28, places=2)
+        self.assertAlmostEqual(m94['expectedAdmiralExp'], 3153.60, places=2)
+        self.assertAlmostEqual(m94['expectedAffection'], 7.14, places=2)
+
+        m101 = calc_nga_expedition_metrics(spec_10_1)
+        self.assertEqual((m101['normalFuel'], m101['normalSteel'], m101['normalBauxite']), (172, 862, 575))
+        self.assertEqual((m101['greatFuel'], m101['greatSteel'], m101['greatBauxite']), (258, 1293, 862))
+        self.assertAlmostEqual(m101['expectedTotal'], 9105.28, places=2)
+        self.assertAlmostEqual(m101['weightedTotal'], 9268.02, places=2)
+        self.assertAlmostEqual(m101['expectedItems'], 14.64, places=2)
+        self.assertAlmostEqual(m101['expectedAdmiralExp'], 2094.20, places=2)
+        self.assertAlmostEqual(m101['expectedAffection'], 7.17, places=2)
+
+        m101_top = calc_nga_expedition_metrics(spec_10_1, engineering_bonus=0.30, equip_bonus=0.35)
+        self.assertEqual((m101_top['normalFuel'], m101_top['normalSteel'], m101_top['normalBauxite']), (242, 1210, 807))
+        self.assertEqual((m101_top['greatFuel'], m101_top['greatSteel'], m101_top['greatBauxite']), (363, 1816, 1210))
+        self.assertAlmostEqual(m101_top['expectedTotal'], 12787.60, places=2)
+
+        h24 = self.store.expedition_24h_stats(mode='normal')
+        self.assertEqual(h24['catalogVersion'], 'NGA第24版-2026.4.16')
+        self.assertIn('presetPlans', h24['plannerReference'])
 
 
 if __name__ == '__main__':

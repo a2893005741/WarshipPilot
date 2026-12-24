@@ -116,7 +116,19 @@ describe('Statistics 统计页', () => {
           {
             expeditionId: '10-1', chapter: 10, slot: 1, name: '前沿侦测任务', durationMinutes: 360, runsPer24h: 4,
             baseFuel: 120, baseAmmo: 0, baseSteel: 600, baseBauxite: 400,
-            itemId: 'fast_repair', itemName: '快速修理工具', baseItemCount: 1,
+            itemId: 'fast_repair', itemName: '快速修理工具', baseItemCount: 1, greatItemCount: 4,
+            normalItemDropNote: '无数据', flagshipLevel: 100, admiralExp: 370,
+            recommendedFleet: '轻巡/贝亚恩/防巡/1驱逐/潜艇/1战列',
+            fleetSegments: [
+              {text: '轻巡', required: false},
+              {text: '贝亚恩', required: false},
+              {text: '防巡', required: false},
+              {text: '1驱逐', required: true},
+              {text: '潜艇', required: false},
+              {text: '1战列', required: true},
+            ],
+            defaultEngineeringBonus: 0.25, defaultTenryuuBonus: 0.08, defaultTatsutaCntBonus: 0, defaultBearnBonus: 0.07,
+            topEngineeringBonus: 0.3, topEquipBonus: 0.35, topRecommendedFleet: '轻巡/贝亚恩/防巡/1驱逐/导巡/1战列',
             dailyFuel: 480, dailyAmmo: 0, dailySteel: 2400, dailyBauxite: 1600, dailyTotal: 4480,
             calibrated: false, actualCount: 0, actualGreatCount: 0, actualGreatRate: 0,
             actualFuel: 0, actualAmmo: 0, actualSteel: 0, actualBauxite: 0, actualTotal: 0,
@@ -127,7 +139,18 @@ describe('Statistics 统计页', () => {
           {
             expeditionId: '2-1', chapter: 2, slot: 1, name: '护航任务', durationMinutes: 120, runsPer24h: 12,
             baseFuel: 150, baseAmmo: 175, baseSteel: 20, baseBauxite: 20,
-            itemId: 'ship_blueprint', itemName: '舰船蓝图', baseItemCount: 1,
+            itemId: 'ship_blueprint', itemName: '舰船蓝图', baseItemCount: 1, greatItemCount: 1,
+            normalItemDropNote: '30%船图*1', flagshipLevel: 5, admiralExp: 50,
+            recommendedFleet: '1轻巡/贝亚恩/防巡/2驱逐/潜艇',
+            fleetSegments: [
+              {text: '1轻巡', required: true},
+              {text: '贝亚恩', required: false},
+              {text: '防巡', required: false},
+              {text: '2驱逐', required: true},
+              {text: '潜艇', required: false},
+            ],
+            defaultEngineeringBonus: 0.25, defaultTenryuuBonus: 0.08, defaultTatsutaCntBonus: 0, defaultBearnBonus: 0.07,
+            topEngineeringBonus: 0.3, topEquipBonus: 0.05, topRecommendedFleet: '1轻巡/贝亚恩/防巡/2驱逐/导巡',
             dailyFuel: 1800, dailyAmmo: 2100, dailySteel: 240, dailyBauxite: 240, dailyTotal: 4380,
             calibrated: true, actualCount: 1, actualGreatCount: 1, actualGreatRate: 100,
             actualFuel: 264, actualAmmo: 309, actualSteel: 35, actualBauxite: 35, actualTotal: 643,
@@ -193,5 +216,33 @@ describe('Statistics 统计页', () => {
     await waitFor(() => {
       expect(mockRequest).toHaveBeenCalledWith('warship.stats.refreshExact', {instance: '舰R'})
     })
+
+    // 切换到「远征规划与排行」页签并测试加权排名、预设、日夜规划与加成速查
+    fireEvent.click(screen.getByRole('tab', {name: '远征规划与排行'}))
+    expect(await screen.findByText('远征计算器与加权排行')).toBeTruthy()
+    expect(screen.getByText('10-1 前沿侦测任务')).toBeTruthy()
+    expect(screen.getByText('2-1 护航任务')).toBeTruthy()
+
+    // 切换到 NGA 顶配预设（10-1 含 35% 装备与 30% 工程局）
+    fireEvent.click(screen.getByRole('button', {name: 'NGA 顶配含装备'}))
+    expect(screen.getAllByText(/12,788/).length).toBeGreaterThan(0)
+
+    // 修改油权重
+    const fuelWeightInput = screen.getByLabelText('油料权重') as HTMLInputElement
+    fireEvent.change(fuelWeightInput, {target: {value: '2'}})
+    expect(fuelWeightInput.value).toBe('2')
+
+    // 切换到 4 队日夜规划与对比，保存自定义方案
+    fireEvent.click(screen.getByRole('tab', {name: '4 队日夜规划与对比'}))
+    expect(await screen.findByText(/4 队日夜分段规划/)).toBeTruthy()
+    const planInput = screen.getByPlaceholderText('给当前 4 队方案命名（留空自动生成）')
+    fireEvent.change(planInput, {target: {value: '测试方案A'}})
+    fireEvent.click(screen.getByRole('button', {name: '保存为对比方案'}))
+    expect(screen.getByText('测试方案A')).toBeTruthy()
+
+    // 切换到加成速查与路线思路
+    fireEvent.click(screen.getByRole('tab', {name: '加成速查与路线思路'}))
+    expect(await screen.findByText('工程局远征收益加成表')).toBeTruthy()
+    expect(screen.getByText('CNT巡洋舰')).toBeTruthy()
   })
 })
