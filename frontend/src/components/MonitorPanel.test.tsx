@@ -7,6 +7,10 @@ import type { LogEntry } from '../api/types'
 const line = (id: number, text: string, level = 'INFO'): LogEntry => ({id, level, text})
 
 describe('MonitorPanel 截图视图的最近日志', () => {
+  it('调试信息不占用截图上方的进度摘要', () => {
+    const rows = mergeLines([], [line(1, '远征收取完成'), line(2, 'tap 42,108', 'DEBUG')], true)
+    expect(rows.map(row => row.text)).toEqual(['远征收取完成'])
+  })
   it('连续帧归并保留时间且大批日志缓存有界', () => {
     let pending = mergeLines([], [line(0, 'WARNING  2026-09-13 23:24:47.008 │ 开始')], true)
     expect(mergeLines([], pending, true)[0]?.time).toBe('2026-09-13 23:24:47.008')

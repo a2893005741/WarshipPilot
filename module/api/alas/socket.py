@@ -201,7 +201,8 @@ class Session:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-                with contextlib.suppress(RuntimeError):
+                # A browser can close the transport before the server sends its close frame.
+                with contextlib.suppress(RuntimeError, WebSocketDisconnect):
                     await self.ws.close()
 
     async def reader(self):

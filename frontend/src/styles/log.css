@@ -7,7 +7,8 @@
 .compact .log-content {height: 178px; min-height: 0}
 .log-entry-line {display: flex; gap: 8px; padding: 2px 0; white-space: pre-wrap; word-break: break-all}
 .log-entry-line.log-raw {display: block}
-.log-lvl {font-weight: 600; min-width: 60px; flex-shrink: 0}
+.log-lvl {font-weight: 600; min-width: 2em; flex-shrink: 0}
+.monitor-panel .log-card-line .lvl-info, .monitor-panel .preview-log-line .lvl-info {display: none}
 .lvl-debug {color: #85929e}
 .lvl-info {color: #0ea5e9}
 .lvl-warning {color: #eab308}

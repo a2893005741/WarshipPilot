@@ -226,10 +226,10 @@ class DecisiveScheduleAndSettingsTest(unittest.TestCase):
     settings = {'interval_minutes': 45, 'start_time': '00:10'}
 
     def test_next_run(self):
-        for end in ('limit', 'tickets'):
+        for end, expected in (('limit', '今日决战次数已打完'), ('tickets', '决战票已用完')):
             due, reason = legacy_next_run('decisive', self.now, self.settings, {'决战结束': end}, 0)
             self.assertEqual(due, next_daily(self.now, '00:10'))
-            self.assertIn('次日', reason)
+            self.assertEqual(reason, expected)
         for end in ('dock_full', None):
             due, _ = legacy_next_run('decisive', self.now, self.settings, {'决战结束': end}, 0)
             self.assertEqual(due, self.now + timedelta(minutes=45))

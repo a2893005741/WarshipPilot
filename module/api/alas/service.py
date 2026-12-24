@@ -141,8 +141,18 @@ class WarshipService:
         for event in events:
             moment = datetime.fromisoformat(event['time']).astimezone()
             level = LEVELS.get(event['level'], 'INFO')
+            # Older databases recorded every click, page and VM print as INFO.
+            # Reclassify only for display so fault reports keep the original entries.
+            message = event['message']
+            if level == 'INFO' and message.startswith(('原脚本 · ', '原生任务 · ')):
+                if any(word in message for word in ('停止：', '失败', '人工处理')):
+                    level = 'WARNING'
+                else:
+                    level = 'DEBUG'
+            elif level == 'INFO' and message.endswith('已启动 · 原生远征 · 原脚本出征'):
+                message = message.partition(' · ')[0]
             entries.append({'id': event['id'], 'level': level,
-                            'text': f"{level} {moment:%Y-%m-%d %H:%M:%S} │ {event['message']}"})
+                            'text': f"{level} {moment:%Y-%m-%d %H:%M:%S} │ {message}"})
         return {'instance': INSTANCE, 'cursor': newest, 'reset': after == 0 or after > newest, 'entries': entries}
 
     def frame_id(self):

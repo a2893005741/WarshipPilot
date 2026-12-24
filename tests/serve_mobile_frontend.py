@@ -22,5 +22,7 @@ if __name__ == '__main__':
         save_task(root, 'reward', TaskDraft(enabled=True))
         runtime = Runtime(root, resources)
         runtime.store.event('手机端界面验证：使用独立配置，不连接模拟器。')
+        runtime.store.event('[远征] tap 123,456', 'debug')
+        runtime.store.event('[远征] 等待重试', 'warning')
         app = create_app(runtime, 'mobile-e2e', lambda: None)
         uvicorn.run(app, host='127.0.0.1', port=22393, access_log=False)

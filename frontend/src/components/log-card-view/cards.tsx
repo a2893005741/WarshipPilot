@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { logLevelLabel } from '../log-panel/prefs'
 import {
   AlertCircle,
   Ban,
@@ -499,7 +500,7 @@ const SingleLogLineCard = memo(
     const lvlKey = card.level.toLowerCase()
     return (
       <div className={`log-line log-entry-line level-${lvlKey} log-card-line`}>
-        <span className={`log-lvl lvl-${lvlKey}`}>{card.level}</span>
+        <span className={`log-lvl lvl-${lvlKey}`}>{logLevelLabel(card.level)}</span>
         <span className="log-ts">{card.time}</span>
         <span className="log-divider">│</span>
         <span className="log-msg">{renderTokens(card.message, search)}</span>

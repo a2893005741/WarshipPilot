@@ -303,7 +303,7 @@ export function LogPanel({active = true, logs}: {active?: boolean; logs?: LogsDa
   return (
     <section className="log-panel">
       <div className="log-toolbar" aria-label={ui('log.tools')}>
-        <button className={`icon-button ${search || level !== 'ALL' ? 'filter-active' : ''}`} aria-label={filtersOpen ? ui('log.filtersCollapse') : ui('log.filtersExpand')} title={ui('log.searchAndFilter')} aria-expanded={filtersOpen} aria-controls="log-filters" onClick={() => setFiltersOpen(!filtersOpen)}><Search size={15}/></button>
+        <button className={`icon-button ${search || level !== 'RUN' ? 'filter-active' : ''}`} aria-label={filtersOpen ? ui('log.filtersCollapse') : ui('log.filtersExpand')} title={ui('log.searchAndFilter')} aria-expanded={filtersOpen} aria-controls="log-filters" onClick={() => setFiltersOpen(!filtersOpen)}><Search size={15}/></button>
         <button className="icon-button" onClick={() => setFollow(!follow)} aria-label={follow ? ui('log.pauseFollow') : ui('log.resumeFollow')}>
           {follow ? <Pause size={15} /> : <Play size={15} />}
         </button>
@@ -344,10 +344,10 @@ export function LogPanel({active = true, logs}: {active?: boolean; logs?: LogsDa
         </div>
         <Select aria-label={ui('log.level')} value={level} onChange={event => updateLevel(event.target.value)}>
           {LOG_LEVELS.map(item => (
-            <option key={item} value={item}>{item === 'ALL' ? ui('log.allLevels') : item}</option>
+            <option key={item} value={item}>{ui(`log.level.${item}`)}</option>
           ))}
         </Select>
-        <span>{ui('log.recent', {count: entries.length})}</span>
+        <span>{ui('log.recent', {count: visible.length})}</span>
       </div>}
       <div className={`log-content ${viewMode === 'cards' ? 'log-cards-mode' : ''}`} ref={scroll} aria-label={ui('log.content')}>
         {visible.length ? (

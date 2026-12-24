@@ -214,6 +214,9 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(self.call(ws, 'plugins.list')['result'], [])
 
     def test_logs_subscription_on_data_channel(self):
+        self.runtime.store.event('原脚本 · tap 42,108')
+        self.runtime.store.event('原生任务 · tap 42,108')
+        self.runtime.store.event('原脚本 · 停止：需要人工处理')
         self.runtime.store.event('第一条')
         with self.client.websocket_connect('/api/v1/ws?channel=data') as ws:
             self.login(ws)
@@ -221,6 +224,8 @@ class ProtocolTest(unittest.TestCase):
             self.assertTrue(reply['ok'])
             batch = ws.receive_json()
             self.assertEqual((batch['topic'], batch['data']['reset']), ('logs', True))
+            self.assertEqual([row['level'] for row in batch['data']['entries'][-4:]],
+                             ['DEBUG', 'DEBUG', 'WARNING', 'INFO'])
             self.assertRegex(batch['data']['entries'][-1]['text'], r'^INFO \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} │ 第一条$')
             self.runtime.store.event('第二条', 'warning')
             live = ws.receive_json()

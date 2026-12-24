@@ -9,6 +9,7 @@ import type { LogEntry, Logs as LogsData, Preview } from '../api/types'
 import { useApp, useConnection } from '../app/context'
 import { Empty } from './ui'
 import { LogPanel, LOG_LINE_RE, PURE_RULE_RE, RULE_RE } from './LogPanel'
+import { logLevelLabel } from './log-panel/prefs'
 import { SegmentedControl } from './SegmentedControl'
 
 /** 截图视图顶部展示的日志条数，够看清当前进度即可，再多会挤掉画面。 */
@@ -32,6 +33,7 @@ export interface CompactLine {
  * 纯分割线没有信息量，返回 null 由调用方丢弃。
  */
 export function compactLine(entry: LogEntry): CompactLine | null {
+  if (entry.level === 'DEBUG') return null
   const raw = entry.text.replace(/[\r\n]+/g, ' ').trim()
   if (!raw || PURE_RULE_RE.test(raw)) return null
   const rule = RULE_RE.exec(raw)
@@ -108,8 +110,8 @@ function RecentLogs({instance}: {instance: string}) {
   if (!lines.length) return null
   return <div className="preview-log" aria-label={ui('monitor.recentLogs')}>
     {lines.map(line => <div className="preview-log-line" key={line.id} title={line.text}>
-      <span className={`log-lvl lvl-${line.level}`}>{line.level.toUpperCase()}</span>
-      {line.time && <span className="preview-log-ts">{line.time}</span>}
+      <span className={`log-lvl lvl-${line.level}`}>{logLevelLabel(line.level.toUpperCase())}</span>
+      {line.time && <span className="preview-log-ts" title={line.time}>{line.time.split(' ').at(-1)}</span>}
       <span className="preview-log-msg">{line.text}</span>
     </div>)}
   </div>

@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { filterLogEntries, loadLogLevel } from './log-panel/prefs'
 import {
   LogLine,
   LOG_LINE_RE,
@@ -19,6 +20,19 @@ import {
 } from './LogPanel'
 
 describe('LogPanel 日志解析与渲染', () => {
+  it('默认隐藏操作细节，保留进度和告警，搜索、清屏、调试和完整日志可组合', () => {
+    const entries = ['INFO', 'DEBUG', 'WARNING', 'ERROR', 'CRITICAL'].map((level, i) => ({
+      id: i + 1, level, text: i === 1 ? '[远征] tap 123,456' : '[远征] 检查舰队',
+    }))
+    const level = loadLogLevel('舰R')
+    expect(level).toBe('RUN')
+    expect(filterLogEntries(entries, 0, level, '').map(row => row.id)).toEqual([1, 3, 4, 5])
+    expect(filterLogEntries(entries, 0, level, 'tap')).toEqual([])
+    expect(filterLogEntries(entries, 3, level, '舰队')).toEqual(entries.slice(3))
+    expect(filterLogEntries(entries, 0, 'DEBUG', 'tap')).toEqual([entries[1]])
+    expect(filterLogEntries(entries, 0, 'ALL', '')).toEqual(entries)
+  })
+
   it('超大历史日志在进入 React state 前截断到客户端上限', () => {
     const entries = Array.from({length: 42_000}, (_, index) => ({
       id: index + 1,

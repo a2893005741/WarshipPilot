@@ -10,6 +10,7 @@ import time
 import traceback
 
 from module.expedition.expedition import Expedition
+from module.runtime.task_log import NAMES
 
 NATIVE_TASKS = {'expedition': Expedition}
 
@@ -44,8 +45,9 @@ class GatedDevice:
             self.runtime.adb.ensure_input_ready(self.runtime.serial)
             self.runtime.emulator.click(x, y)
         self.run.inputs += 1
-        self.run.last_action = f'tap {int(x)},{int(y)}'
-        self.runtime.store.event(f'原生任务 · {self.run.last_action}')
+        page = self.run.page
+        self.run.last_action = f'正在处理{page}' if page else '检查远征舰队'
+        self.runtime.store.event(f'[{NAMES[self.run.task]}] tap {int(x)},{int(y)}', 'debug')
 
     def sleep(self, seconds):
         self.run.stopped.wait(seconds)
@@ -95,5 +97,5 @@ class NativeRun:
             status, self.error = 'stopped', str(exc)
         except Exception as exc:
             status, self.error = 'fault', f'{type(exc).__name__}: {exc}'[:700]
-            self.runtime.store.event('原生任务异常：' + traceback.format_exc()[-1500:], 'warning')
+            self.runtime.store.event(traceback.format_exc()[-1500:], 'debug')
         self.on_done(self, status)

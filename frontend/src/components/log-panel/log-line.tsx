@@ -7,6 +7,7 @@ import { memo } from 'react'
 import type { LogEntry } from '../../api/types'
 import { CENTER_TITLE_RE, LOG_LINE_RE, PURE_RULE_RE, RULE_RE } from './buffer'
 import { renderTokens } from '../LogCardView'
+import { logLevelLabel } from './prefs'
 
 /**
  * 单行日志的判定与渲染：依次识别纯分割线、带标题分割线、标准等级行、居中标题，
@@ -56,7 +57,7 @@ export const LogLine = memo(function LogLine({entry, search, isCenter, fresh}: {
     const levelKey = levelStr.toLowerCase()
     return (
       <div className={`log-line log-entry-line level-${levelKey}${freshClass}`} data-line-id={entry.id}>
-        <span className={`log-lvl lvl-${levelKey}`}>{levelStr}</span>
+        <span className={`log-lvl lvl-${levelKey}`}>{logLevelLabel(levelStr)}</span>
         <span className="log-ts">{dateStr ? `${dateStr} ` : ''}{timeStr}</span>
         <span className="log-divider">│</span>
         <span className="log-msg">{renderTokens(messageStr, search)}</span>

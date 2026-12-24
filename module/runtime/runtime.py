@@ -114,7 +114,7 @@ class Runtime:
         self.session_count = 0
         self.automation = TaskController(self)
         self.thread = threading.Thread(target=self._loop, name="frame-acquisition", daemon=True)
-        self.store.event(f"舰R助手 v{VERSION} 已启动 · 原生远征 · 原脚本出征")
+        self.store.event(f"舰R助手 v{VERSION} 已启动")
         self.thread.start()
 
     def save_config(self):
@@ -206,9 +206,10 @@ class Runtime:
             if self.config.get("serial") != serial:
                 self.config["serial"] = serial
                 self.save_config()
-        self.store.event(f"已连接舰R实例 {serial} · 游戏版本 {profile['version']} · "
-                         f"截图 {self.config['screenshot_method']} · 控制 {self.config['control_method']}"
-                         + (f" · 设备方式初始化失败：{self.emulator_error}" if self.emulator_error else ""))
+        self.store.event(f"[设备] 已连接舰R，游戏版本 {profile['version']}")
+        self.store.event(f"设备 {serial} · 截图 {self.config['screenshot_method']} · 控制 {self.config['control_method']}", 'debug')
+        if self.emulator_error:
+            self.store.event(f"[设备] 截图或控制方式初始化失败，请检查设备设置。{self.emulator_error}", 'warning')
         self.wake.set()
         return profile
 
@@ -499,7 +500,9 @@ class Runtime:
                         with self.lock:
                             if not self.frame or self.frame.get('backend')!=meta.get('backend'):
                                 self.store.event('截图方式：'+meta.get('backend','adb_png')+
-                                                 (' · '+meta['ipc_error'] if meta.get('ipc_error') else ''))
+                                                 (' · '+meta['ipc_error'] if meta.get('ipc_error') else ''), 'debug')
+                                if meta.get('ipc_error'):
+                                    self.store.event('[设备] 模拟器截图失败，已切换到备用截图方式', 'warning')
                             self.sequence += 1
                             self.frame = FrameRecord(png=raw, id=self.sequence, time=now(), serial=self.serial, **meta)
                             self.recent_frames[self.sequence] = self.frame
@@ -658,7 +661,7 @@ class Runtime:
             self.legacy_result = self.scan_colors(self.frame["png"]) if self.frame and observing else None
             if self.legacy_result is not None:
                 self.legacy_result.update(frame_id=self.frame["id"], time=self.frame["time"])
-        self.store.event("已保存原脚本颜色核对设置 · " + ("实时观察已开启" if observing else "实时观察已关闭"))
+        self.store.event("已保存颜色核对设置，" + ("实时观察已开启" if observing else "实时观察已关闭"))
         return self.state()["legacy"]
 
     def save_fault(self, reason: str):
@@ -670,7 +673,7 @@ class Runtime:
             if self.frame:
                 (folder / "last-frame.png").write_bytes(self.frame["png"])
             atomic_json(folder / "events.json", self.store.events())
-        self.store.event(f"已保存故障现场：{reason}", "warning")
+        self.store.event(f"已保存故障现场：{reason}", "debug")
         return fid
 
     def diagnostic(self):

@@ -63,6 +63,23 @@ test('调度器可启停，日志与画面可切换', async ({page}) => {
   await expect.poll(() => subscriptions.get(page)?.at(-1)).toContain('preview')
 })
 
+test('运行日志默认保留告警，切换完整日志才显示坐标', async ({page}) => {
+  await page.getByRole('button', {name: '日志与画面', exact: true}).click()
+  const panel = page.locator('.log-content')
+  await expect(panel).toContainText('等待重试')
+  await expect(panel).not.toContainText('123,456')
+  await page.getByRole('button', {name: '展开日志筛选'}).click()
+  const level = page.getByRole('combobox', {name: '日志级别'})
+  await expect(level).toContainText('运行日志')
+  await level.click()
+  await page.getByRole('option', {name: '完整日志'}).click()
+  await expect(panel).toContainText('123,456')
+  await expect(panel).toContainText('等待重试')
+  await level.click()
+  await page.getByRole('option', {name: '运行日志'}).click()
+  await expect(panel).not.toContainText('123,456')
+})
+
 test('小屏页面不横向溢出，参数可保存并重新读取', async ({page}) => {
   const base = new URL(page.url()).hash.slice(1).replace(/\/overview$/, '')
   await page.goto(`/#${base}/task/expedition`)
