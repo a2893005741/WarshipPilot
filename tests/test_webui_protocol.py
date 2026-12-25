@@ -293,6 +293,23 @@ class ProtocolTest(unittest.TestCase):
             self.assertIn('frontendHash', status['result'])
             self.assertIn('hotReloadable', status['result'])
 
+    def test_origin_normalization_and_forwarded_header_blocks_local_bypass(self):
+        # IPv6 uppercase + default HTTP port matches Host header
+        with self.client.websocket_connect(
+            '/api/v1/ws',
+            headers={'host': '[240E::1]:80', 'origin': 'http://[240e::1]'},
+        ) as ws:
+            session = ws.receive_json()
+            self.assertEqual((session['topic'], session['data']['authRequired']), ('session', True))
+
+        # Loopback with X-Forwarded-For must still require authentication
+        with self.client.websocket_connect(
+            '/api/v1/ws',
+            headers={'host': '127.0.0.1:22680', 'origin': 'http://127.0.0.1:22680', 'x-forwarded-for': '203.0.113.5'},
+        ) as ws:
+            session = ws.receive_json()
+            self.assertTrue(session['data']['authRequired'])
+
 
 class SchemaShapeTest(unittest.TestCase):
     def test_every_field_has_a_frontend_type_and_text(self):

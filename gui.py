@@ -52,7 +52,7 @@ def run_worker(root, args):
     from module.config.config import Config
     from module.config.migration import migrate
     from module.api.app import create_app
-    from module.api.server import WebServer
+    from module.api.server import WebServer, bind_listen_sockets
     from module.api.update_service import Updater
     from module.config.task_settings import normalize_tasks
     with instance_lock(root):
@@ -98,14 +98,20 @@ def run_worker(root, args):
             on_commit_updated=lambda sha: setattr(runtime, 'commit', sha))
         runtime.updater.start_auto_check(runtime.stop_event)
         app = create_app(runtime, key, shutdown)
-        server = WebServer(uvicorn.Config(app, host=host, port=port,
-            access_log=False, log_config=None, ws='wsproto', timeout_graceful_shutdown=10))
+        uvicorn_host = '::' if str(host).strip() in ('::', '[::]') else host
+        uvicorn_config = uvicorn.Config(
+            app, host=uvicorn_host, port=port,
+            access_log=False, log_config=None, ws='wsproto', timeout_graceful_shutdown=10,
+        )
+        sockets = bind_listen_sockets(host, port, backlog=uvicorn_config.backlog)
+        server = WebServer(uvicorn_config)
         (root / 'log' / 'console-url.txt').write_text(url, encoding='utf-8')
+        listen_note = '（IPv4 + IPv6）' if sockets and len(sockets) == 2 else ''
 
         def open_when_ready():
             while not runtime.stop_event.wait(0.1):
                 if server.started:
-                    runtime.store.files.write('gui', f'[GUI] 舰 R 网页服务已启动，端口 {port}')
+                    runtime.store.files.write('gui', f'[GUI] 舰 R 网页服务已启动，端口 {port}{listen_note}')
                     if not args.no_browser:
                         webbrowser.open(url)
                     return
@@ -114,9 +120,12 @@ def run_worker(root, args):
 
         threading.Thread(target=open_when_ready, daemon=True).start()
         try:
-            server.run()
+            server.run(sockets=sockets)
         finally:
             runtime.close()
+            if sockets:
+                for listener in sockets:
+                    listener.close()
         return runtime.updater.exit_code
 
 

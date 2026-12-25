@@ -8,9 +8,9 @@ Windows x64 推荐使用[舰R独立启动器](https://github.com/a2893005741/War
 
 开发时执行 `uv sync --frozen` 后直接运行 `.venv/Scripts/python.exe gui.py`。
 
-默认监听 `0.0.0.0:22680`，首次启动生成 `config/deploy.yaml`，访问码在 `WebUI.AccessCode`。本机自动打开网页，局域网浏览器填写同一访问码。只允许本机访问时将 `WebUI.Host` 改为 `127.0.0.1`。关闭网页不停止后台，右上角电源按钮退出。
+默认监听 `0.0.0.0:22680`（同时监听 IPv4 `0.0.0.0` 与 IPv6 `[::]`，与 AzurPilot 一致），首次启动生成 `config/deploy.yaml`，访问码在 `WebUI.AccessCode`。本机自动打开网页，局域网或公网浏览器填写同一访问码。只允许本机访问时将 `WebUI.Host` 改为 `127.0.0.1`。关闭网页不停止后台，右上角电源按钮退出。
 
-局域网访问需要放行 WebUI 端口：以管理员身份运行一次 `powershell -ExecutionPolicy Bypass -File deploy\launcher\allow-lan-access.ps1`（TCP 22680，仅本地子网）。启动器以普通用户运行，无法自行修改防火墙；缺少规则时后台日志会提示。
+局域网访问需要放行 WebUI 端口：以管理员身份运行一次 `powershell -ExecutionPolicy Bypass -File deploy\launcher\allow-lan-access.ps1`（TCP 22680，仅本地子网）。如需通过公网 IPv4 端口映射或公网 IPv6 直连访问，请先在设置中配置强访问密码，再以管理员身份运行 `powershell -ExecutionPolicy Bypass -File deploy\launcher\allow-lan-access.ps1 -Public` 放行公网入站（同时确认路由器已做好端口映射或放行 IPv6 TCP 22680 入站）。启动器以普通用户运行，无法自行修改防火墙；缺少规则时后台日志会提示。
 
 手机连接同一局域网后，用浏览器打开 `http://运行电脑的局域网IP:22680`，填写同一访问码。小屏自动显示“总览、任务、设备、更多”底部导航，可启停调度器、查看日志和截图、修改任务参数；不需要安装手机应用。
 

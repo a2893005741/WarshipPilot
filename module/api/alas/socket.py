@@ -27,24 +27,46 @@ TOPIC_INTERVAL = {'overview': 1, 'instances': 2, 'launcher': 1, 'plugins': 2}
 TICK = 0.5
 LOG_POLL, PREVIEW_POLL = 0.5, 0.25
 LOCAL_HOSTS = {'127.0.0.1', '::1', 'localhost'}
+FORWARDED_HEADERS = ('forwarded', 'x-forwarded-for', 'x-forwarded-host',
+                     'x-ap-remote-access', 'x-azurpilot-remote-access')
 
 
 def host_name(value):
     if not value:
         return ''
-    value = value.strip()
-    if value.startswith('['):
-        return value[1:value.find(']')] if ']' in value else value
-    return value.rsplit(':', 1)[0] if value.count(':') == 1 else value
+    text = str(value).strip().lower()
+    if '://' in text:
+        text = urlsplit(text).hostname or ''
+    elif text.startswith('['):
+        text = text[1:text.find(']')] if ']' in text else text
+    elif text.count(':') == 1:
+        text = text.rsplit(':', 1)[0]
+    if text == '::ffff:127.0.0.1':
+        return '127.0.0.1'
+    return text
+
+
+def _normalize_netloc(value: str, scheme: str = '') -> str:
+    text = str(value or '').strip().lower()
+    if not text:
+        return ''
+    default_port = '80' if scheme == 'http' else '443' if scheme == 'https' else ''
+    if default_port and text.endswith(':' + default_port):
+        prefix = text[:-len(default_port) - 1]
+        if prefix.endswith(']') or ':' not in prefix:
+            return prefix
+    return text
 
 
 def is_local(ws: WebSocket) -> bool:
-    """Loopback client talking to a loopback Host/Origin: the local console."""
-    client = ws.client.host if ws.client else ''
+    """Loopback client talking to a loopback Host/Origin without proxy headers."""
+    if any(ws.headers.get(key) for key in FORWARDED_HEADERS):
+        return False
+    client = host_name(ws.client.host if ws.client else '')
     origin = ws.headers.get('origin')
     origin_host = urlsplit(origin).hostname if origin else 'localhost'
     return (client in LOCAL_HOSTS and host_name(ws.headers.get('host')) in LOCAL_HOSTS
-            and origin_host in LOCAL_HOSTS)
+            and host_name(origin_host) in LOCAL_HOSTS)
 
 
 class Gateway:
@@ -69,7 +91,9 @@ class Gateway:
         # WebSocket is not covered by CORS: check the origin before upgrading.
         if origin:
             parsed = urlsplit(origin)
-            if parsed.scheme not in ('http', 'https') or parsed.netloc != ws.headers.get('host'):
+            host_header = ws.headers.get('host', '')
+            if (parsed.scheme not in ('http', 'https')
+                    or _normalize_netloc(parsed.netloc, parsed.scheme) != _normalize_netloc(host_header, parsed.scheme)):
                 await ws.close(code=1008)
                 return
         channel = ws.query_params.get('channel')

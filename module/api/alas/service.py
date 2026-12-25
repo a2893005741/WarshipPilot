@@ -235,7 +235,7 @@ class WarshipService:
 
     # --- deploy settings (config/deploy.yaml) ---------------------------------------------
     SETTINGS = [
-        ('WebUI', '控制台', [('WebUI.Host', 'input', '监听地址', '0.0.0.0 允许局域网访问；修改后重启生效。'),
+        ('WebUI', '控制台', [('WebUI.Host', 'input', '监听地址', '0.0.0.0 同时监听 IPv4 与 IPv6，允许局域网和公网访问；修改后重启生效。'),
                             ('WebUI.Port', 'int', '端口', '修改后重启生效。'),
                             ('WebUI.AccessCode', 'password', '访问密码',
                              '保存后立即生效，已打开的页面保持登录；其他设备需用新密码重新登录。至少 6 位，留空表示不修改。')]),
