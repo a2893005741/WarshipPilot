@@ -114,7 +114,7 @@ export function ResourceTrendChart({series}: {series: WarshipStatsOverview['seri
         },
         splitLine: {lineStyle: {color: palette.border, opacity: 0.6}},
       },
-      dataZoom: series.length > 24 ? [{type: 'inside'}, {type: 'slider', height: 18, bottom: 8}] : [],
+      dataZoom: series.length > 24 ? [{type: 'inside', preventDefaultMouseMove: false}, {type: 'slider', height: 18, bottom: 8}] : [],
       series: activeMeta.map(item => ({
         name: item.label,
         type: 'line',

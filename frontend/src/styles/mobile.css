@@ -34,12 +34,14 @@
     padding-bottom: var(--mobile-nav-height);
   }
   .app-shell > .sidebar, .app-shell > .nav-handle {display: none !important}
-  .app-shell > .main-shell {flex: 1; min-height: 0; overflow: hidden}
-  .app-shell .main-shell > main,
-  .app-shell.modern-shell > .main-shell > main,
-  .app-shell.modern-shell > .main-shell > main:has(> .instance-page-grid, > .task-config-modern) {
+  :root .app-shell > .main-shell,
+  :root .app-shell.modern-shell > .main-shell {flex: 1; min-height: 0; overflow: hidden}
+  :root .app-shell .main-shell > main,
+  :root .app-shell.modern-shell > .main-shell > main,
+  :root .app-shell.modern-shell > .main-shell > main:has(> .instance-page-grid, > .task-config-modern) {
     display: block; flex: 1; min-height: 0;
-    overflow-y: auto; overscroll-behavior-y: contain;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
     padding: 16px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
   }
   .app-shell .topbar {

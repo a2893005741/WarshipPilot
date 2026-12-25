@@ -104,13 +104,50 @@ test('小屏页面不横向溢出，参数可保存并重新读取', async ({pag
   await expect(interval).toHaveValue('37')
   for (const width of [320, 390, 768, 950]) {
     await page.setViewportSize({width, height: 844})
-    for (const path of ['/overview', '/task/expedition', '/task/general', '/task/sortie', '/task/decisive', '/device', '/tools/capture', '/tools/rules', '/tools/samples', '/tools/import']) {
+    for (const path of ['/overview', '/statistics', '/task/expedition', '/task/general', '/task/sortie', '/task/decisive', '/device', '/tools/capture', '/tools/rules', '/tools/samples', '/tools/import']) {
       await page.goto(`/#${base}${path}`)
       await expect(page.locator(path === '/overview' ? '.instance-page-grid' : path.startsWith('/task/') ? '.task-config-modern' : '.warship-page')).toBeVisible()
       await expect(page.locator('[data-slot="loading"]')).toHaveCount(0)
       expect(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${width}px ${path}`).toBe(true)
     }
   }
+})
+
+test('手机端资源统计页面可正常下滑查看各视图', async ({page}) => {
+  const base = new URL(page.url()).hash.slice(1).replace(/\/overview$/, '')
+  await page.setViewportSize({width: 390, height: 844})
+  await page.goto(`/#${base}/statistics`)
+  await expect(page.locator('.ws-stats-page')).toBeVisible()
+  await expect(page.locator('[data-slot="loading"]')).toHaveCount(0)
+
+  const assertScrollable = async (label: string) => {
+    const main = page.locator('main')
+    const metrics = await main.evaluate(el => {
+      el.scrollTop = 0
+      const cs = getComputedStyle(el)
+      return {
+        overflowY: cs.overflowY,
+        clientH: el.clientHeight,
+        scrollH: el.scrollHeight,
+        scrollW: el.scrollWidth,
+        clientW: el.clientWidth,
+      }
+    })
+    expect(metrics.overflowY, `${label} overflowY`).toBe('auto')
+    expect(metrics.scrollW, `${label} 横向不溢出`).toBeLessThanOrEqual(metrics.clientW + 1)
+    expect(metrics.scrollH, `${label} 内容应超出视口可滚动`).toBeGreaterThan(metrics.clientH)
+    await main.evaluate(el => { el.scrollTop = 260 })
+    const afterScroll = await main.evaluate(el => el.scrollTop)
+    expect(afterScroll, `${label} 应能向下滚动`).toBeGreaterThan(0)
+  }
+
+  await assertScrollable('库存走势与概览')
+  await page.getByRole('tab', {name: '各远征 24h 总收益'}).click()
+  await expect(page.locator('.ws-squad-panel')).toBeVisible()
+  await assertScrollable('各远征 24h 总收益')
+  await page.getByRole('tab', {name: '远征规划与排行'}).click()
+  await expect(page.locator('.ws-planner-wrap')).toBeVisible()
+  await assertScrollable('远征规划与排行')
 })
 
 test('出征预设下拉选择后立即应用，通用多选区默认折叠并支持批量操作', async ({page}) => {

@@ -166,6 +166,11 @@
 .ws-chart-canvas {
   width: 100%;
   height: 290px;
+  touch-action: pan-y;
+}
+
+.ws-chart-canvas canvas {
+  touch-action: pan-y;
 }
 
 .ws-table-panel {
