@@ -94,7 +94,8 @@ def run_worker(root, args):
         runtime.updater = Updater(root, {'port': port, 'argv': argv},
             busy=lambda: runtime.automation.busy or runtime.benchmark['running'],
             shutdown=shutdown, event=runtime.store.webui_event, quiesce=quiesce,
-            stop_event=runtime.stop_event)
+            stop_event=runtime.stop_event,
+            on_commit_updated=lambda sha: setattr(runtime, 'commit', sha))
         runtime.updater.start_auto_check(runtime.stop_event)
         app = create_app(runtime, key, shutdown)
         server = WebServer(uvicorn.Config(app, host=host, port=port,

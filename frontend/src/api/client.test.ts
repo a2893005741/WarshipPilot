@@ -220,4 +220,21 @@ describe('WebSocket 客户端', () => {
     data.emit({v: 1, type: 'response', id: readRequest!.id, ok: true, result: {instance: 'pilot'}})
     await expect(read).resolves.toEqual({instance: 'pilot'})
   })
+
+  it('更新重启期间开启快速重连后将重连延迟压缩到 1.2 秒内', async () => {
+    client.setFastReconnect(true)
+    const firstSocket = FakeSocket.latest
+    firstSocket.close()
+    await vi.advanceTimersByTimeAsync(1250)
+    const secondSocket = FakeSocket.latest
+    expect(secondSocket).not.toBe(firstSocket)
+    // 连续多次失败也保持快速重连上限
+    secondSocket.close()
+    await vi.advanceTimersByTimeAsync(1250)
+    const thirdSocket = FakeSocket.latest
+    expect(thirdSocket).not.toBe(secondSocket)
+    thirdSocket.close()
+    await vi.advanceTimersByTimeAsync(1250)
+    expect(FakeSocket.latest).not.toBe(thirdSocket)
+  })
 })

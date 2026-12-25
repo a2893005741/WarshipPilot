@@ -11,6 +11,7 @@ import { PluginProvider } from './plugins/context'
 import { PluginPage } from './plugins/views'
 import { ThemeWallpaper } from './components/ThemeWallpaper'
 import { applyTheme, getThemePreference } from './app/theme'
+import { installChunkErrorAutoReload } from './app/versionReload'
 import { translateCurrentUi } from './i18n'
 import { Capture, ConfigImport, Devices, LegacyRulesPage, Samples, Statistics, WarshipLayout } from './warship/Layout'
 import './styles/modern.css'
@@ -63,4 +64,5 @@ const router = createHashRouter([
 ])
 // 在挂载前应用已保存的主题，避免首屏闪过默认外观。
 applyTheme(getThemePreference())
+installChunkErrorAutoReload()
 createRoot(document.getElementById('root')!).render(<ErrorBoundary><AppProvider><PluginProvider><ThemeWallpaper/><RouterProvider router={router}/></PluginProvider></AppProvider></ErrorBoundary>)

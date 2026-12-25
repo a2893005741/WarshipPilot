@@ -13,13 +13,14 @@ import cv2
 
 from module.api.alas.config_adapter import ConfigAdapter, to_local_text
 from module.api.alas.protocol import ApiError
+from module.api.update_service import frontend_fingerprint
 from module.config.task_settings import read_tasks
 from module.file_log import redact
 
 INSTANCE = '舰R'
 LEVELS = {'info': 'INFO', 'warning': 'WARNING', 'error': 'ERROR', 'debug': 'DEBUG'}
 UPDATE_STATES = {'idle': 'idle', 'current': 'idle', 'checking': 'checking', 'available': 'available',
-                 'waiting': 'wait', 'restarting': 'reload', 'error': 'failed'}
+                 'applying': 'apply', 'waiting': 'wait', 'restarting': 'reload', 'error': 'failed'}
 
 
 class WarshipService:
@@ -287,9 +288,12 @@ class WarshipService:
     # --- updater -------------------------------------------------------------------------
     def update_status(self):
         updater = self.runtime.updater
+        resources = getattr(self.runtime, 'resources', None)
+        frontend_hash = frontend_fingerprint(resources) if resources else ''
         if updater is None:
             return {'state': 'idle', 'localHead': None, 'upstreamHead': None, 'branch': '', 'ahead': 0, 'behind': 0,
-                    'available': False, 'busy': False, 'canApply': False, 'canCancel': False, 'error': ''}
+                    'available': False, 'busy': False, 'canApply': False, 'canCancel': False, 'error': '',
+                    'frontendHash': frontend_hash, 'hotReloadable': False}
         state = updater.state()
         latest = state.get('latest') or {}
         local = getattr(self.runtime, 'commit', '') or latest.get('current') or None
@@ -297,8 +301,10 @@ class WarshipService:
         return {'state': UPDATE_STATES.get(state['state'], state['state']), 'localHead': local,
                 'upstreamHead': latest.get('version') or local, 'branch': state.get('branch', ''),
                 'ahead': 0, 'behind': len(latest.get('commits') or []), 'available': available,
-                'busy': state['state'] in ('checking', 'waiting', 'restarting'), 'canApply': available,
-                'canCancel': False, 'error': state.get('error', '')}
+                'busy': state['state'] in ('checking', 'applying', 'waiting', 'restarting'),
+                'canApply': available, 'canCancel': False, 'error': state.get('error', ''),
+                'frontendHash': frontend_hash,
+                'hotReloadable': bool(available and latest.get('hot_reloadable', False))}
 
     def commits(self, offset, limit):
         from deploy.git import Git

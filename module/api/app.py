@@ -23,6 +23,7 @@ from module.vision.legacy import ColorProfile
 from module.config.task_settings import EXECUTABLE, TaskSettingsRequest, read_tasks, save_task
 from module.config.schema import schema
 from module.api.config_service import ConfigService
+from module.api.update_service import frontend_fingerprint
 from module.api.alas.router import Router
 from module.api.alas.socket import Gateway
 
@@ -69,6 +70,7 @@ def create_app(runtime: Runtime, key: str, shutdown):
         return JSONResponse({"product": "WarshipPilot", "version": VERSION, "read_only": False,
                              "pid": os.getpid(), "ppid": os.getppid(),
                              "commit": getattr(runtime, 'commit', ''),
+                             "frontendHash": frontend_fingerprint(runtime.resources),
                              "root": str(runtime.store.root.resolve())})
 
     async def api(request: Request):

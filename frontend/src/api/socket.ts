@@ -18,7 +18,7 @@ type Pending = {
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
 }
-type Session = {authRequired: boolean; channel?: Channel}
+type Session = {authRequired: boolean; channel?: Channel; serverCommit?: string; frontendHash?: string}
 type SessionHandler = (session: Session, current: () => boolean) => void | Promise<void>
 
 const {frameBytes, requestBytes, responseBytes} = webSocketTransport
@@ -82,6 +82,7 @@ export class RpcSocket {
   private state: Connection = 'connecting'
   private counter = 0
   private lastReceived = 0
+  private fastReconnectUntil = 0
 
   constructor(
     private channel: Channel,
@@ -89,6 +90,15 @@ export class RpcSocket {
     private onEvent: (event: ApiEvent) => void,
     private onReady: () => void = () => {},
   ) {}
+
+  setFastReconnect(active: boolean, durationMs = 90000) {
+    if (active) {
+      this.fastReconnectUntil = Date.now() + durationMs
+      this.attempt = 0
+    } else {
+      this.fastReconnectUntil = 0
+    }
+  }
 
   getSnapshot = () => this.state
   subscribe = (listener: () => void) => {
@@ -159,8 +169,12 @@ export class RpcSocket {
       const denied = this.channel === 'data' && this.state === 'auth'
       if (!denied) this.setState('offline')
       if (!this.stopped && !denied) {
-        // 指数退避封顶 15 秒，再加 0–400ms 随机抖动：避免服务重启后所有客户端同一时刻重连。
-        this.retry = setTimeout(this.connect, Math.min(15000, 800 * 2 ** this.attempt++) + Math.random() * 400)
+        const fast = Date.now() < this.fastReconnectUntil
+        // 更新重启期将退避上限压到 1 秒内，确保新 worker 一启动即刻重连；正常网络波动维持 15 秒上限。
+        const delay = fast
+          ? Math.min(1000, 300 * 2 ** this.attempt++) + Math.random() * 200
+          : Math.min(15000, 800 * 2 ** this.attempt++) + Math.random() * 400
+        this.retry = setTimeout(this.connect, delay)
       }
     }
     socket.onerror = () => socket.close()

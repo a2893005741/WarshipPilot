@@ -69,6 +69,8 @@ class ProtocolTest(unittest.TestCase):
     def login(self, ws):
         session = ws.receive_json()
         self.assertEqual((session['topic'], session['data']['authRequired']), ('session', True))
+        self.assertIn('serverCommit', session['data'])
+        self.assertIn('frontendHash', session['data'])
         self.assertTrue(self.call(ws, 'auth.login', {'password': 'secret'})['ok'])
 
     def test_login_schema_config_and_overview(self):
@@ -285,6 +287,11 @@ class ProtocolTest(unittest.TestCase):
             refreshed = self.call(ws, 'warship.stats.refreshExact', {'instance': INSTANCE})
             self.assertTrue(refreshed['ok'])
             self.assertEqual(refreshed['result']['reading']['fuel'], 3306389)
+
+            status = self.call(ws, 'updater.status')
+            self.assertTrue(status['ok'])
+            self.assertIn('frontendHash', status['result'])
+            self.assertIn('hotReloadable', status['result'])
 
 
 class SchemaShapeTest(unittest.TestCase):

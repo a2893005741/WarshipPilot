@@ -23,6 +23,8 @@ export interface UpdateStatus {
   /** 本地与更新源历史互不包含（例如镜像重写历史导致 SHA 分离），更新前需弹窗确认。 */
   shaMismatch?: boolean
   managedByAndroid?: boolean
+  frontendHash?: string
+  hotReloadable?: boolean
 }
 interface Commit { sha: string; author: string; date: string; message: string }
 /** 提交历史的一页，hasMore 表示还有更早提交可继续拉取。 */

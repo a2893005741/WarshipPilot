@@ -154,6 +154,12 @@ export class ApiClient {
     this.data.disconnect()
     this.control.disconnect()
   }
+
+  /** 更新或重启服务期间缩短断线重连间隔，让新服务就绪后立即恢复并触发界面刷新。 */
+  setFastReconnect(active: boolean) {
+    this.control.setFastReconnect(active)
+    this.data.setFastReconnect(active)
+  }
 }
 
 /** 全局唯一实例：整个前端直接 import 使用，不自行 new。 */

@@ -9,6 +9,7 @@ newest event id / frame id instead.
 import asyncio
 import contextlib
 import json
+from pathlib import Path
 import secrets
 import time
 from collections import OrderedDict
@@ -20,6 +21,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from module.api.alas.protocol import ApiError, AuthParams, Request, SubscribeParams, failure, response
 from module.api.alas.transport import DATA_TOPICS, FRAME_BYTES, REQUEST_BYTES, RESPONSE_BYTES, frames, receive
+from module.api.update_service import frontend_fingerprint
 
 TOPIC_INTERVAL = {'overview': 1, 'instances': 2, 'launcher': 1, 'plugins': 2}
 TICK = 0.5
@@ -183,7 +185,14 @@ class Session:
             tasks.append(asyncio.create_task(self.producer()))
         if self.channel != 'control':
             tasks += [asyncio.create_task(self.log_producer()), asyncio.create_task(self.preview_producer())]
-        session = {'authRequired': not self.authorized, 'protocolVersion': 1}
+        runtime = getattr(self.router, 'runtime', None)
+        resources = getattr(runtime, 'resources', None)
+        session = {
+            'authRequired': not self.authorized,
+            'protocolVersion': 1,
+            'serverCommit': str(getattr(runtime, 'commit', '') or ''),
+            'frontendHash': frontend_fingerprint(resources) if resources else '',
+        }
         if self.channel is not None:
             session['channel'] = self.channel
         await self.event('session', session)

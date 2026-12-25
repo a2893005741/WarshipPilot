@@ -48,8 +48,12 @@ export function Updater() {
   }, [connection, data?.managedByAndroid, local, upstream, offset, retry])
   async function act(method: 'updater.fetch' | 'updater.apply' | 'updater.cancel') {
     setBusy(true); setError('')
+    if (method === 'updater.apply') api.setFastReconnect(true)
     try {await api.request(method, {}); refresh()}
-    catch (error) {setError((error as Error).message)} finally {setBusy(false)}
+    catch (error) {
+      if (method === 'updater.apply') api.setFastReconnect(false)
+      setError((error as Error).message)
+    } finally {setBusy(false)}
   }
   /** 复制哈希到剪贴板；按钮图标短暂换成对勾作为反馈。 */
   function copySha(sha: string) {
@@ -99,6 +103,13 @@ export function Updater() {
           </div>
         </section>)}
       </div>
+      {data.available && !data.busy && (
+        <p className="muted" role="status">
+          {data.hotReloadable
+            ? '本次仅涉及界面或文档更新，点击「更新」将原地生效并自动刷新页面，无需重启后台。'
+            : '本次包含后台代码更新，点击「更新」后将自动静默重启服务并刷新页面，无需手动重启软件。'}
+        </p>
+      )}
       {data.shaMismatch ? <p className="mismatch-note" role="alert"><TriangleAlert size={15}/><span>{ui('updater.shaMismatch.banner')}</span></p>
         : data.ahead > 0 && <p className="muted">{ui('updater.aheadCommits', {count: data.ahead})}</p>}
       {!data.managedByAndroid && <section className="panel commit-panel"><div className="panel-heading"><div><GitCommitHorizontal size={18}/><h2>{ui('updater.commits')}</h2><span className="count-badge">{history?.total ?? '—'}</span></div>

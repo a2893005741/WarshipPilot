@@ -1,14 +1,17 @@
 """Git updates tested against a real local bare remote, without GitHub."""
+import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from deploy.git import Git
+from deploy.git import Git, is_hot_reloadable_paths
 from module.config.config import Config
-from module.api.update_service import Updater
+from module.api.update_service import Updater, frontend_fingerprint
 
 
 def git(root,*args):
@@ -142,6 +145,80 @@ class UpdateTest(unittest.TestCase):
                 Config(self.live).save_deploy(deployment)
                 self.u.auto_update()
         install.assert_not_called()
+
+    def push_file(self, rel_path, content, message):
+        target = self.author / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding='utf-8')
+        git(self.author, 'add', '.')
+        git(self.author, 'commit', '-m', message)
+        git(self.author, 'push', 'origin', 'main')
+
+    def test_hot_reload_path_whitelist(self):
+        self.assertTrue(is_hot_reloadable_paths(['frontend/dist/index.html', 'README.md', 'docs/note.md']))
+        self.assertFalse(is_hot_reloadable_paths([]))
+        self.assertFalse(is_hot_reloadable_paths(['frontend/dist/index.html', 'module/api/app.py']))
+        self.assertFalse(is_hot_reloadable_paths(['uv.lock']))
+
+    def test_hot_update_applies_frontend_only_without_restart(self):
+        self.push_file('frontend/dist/index.html', '<html>v1</html>', 'build v1')
+        Git(self.live).apply()
+        before_hash = frontend_fingerprint(self.live)
+        self.push_file('frontend/dist/index.html', '<html>v2</html>', 'build v2')
+        self.push_file('README.md', 'docs v2', 'docs v2')
+
+        updated_commits = []
+        updater = Updater(
+            self.live, {}, lambda: True, lambda: None, lambda *a: None,
+            self.quiesced.append, self.stop, on_commit_updated=updated_commits.append,
+        )
+        state = updater.check()
+        self.assertEqual(state['state'], 'available')
+        self.assertTrue(state['latest']['hot_reloadable'])
+
+        with patch.dict(os.environ, {'AP_LAUNCHER_PID': '123', 'WARSHIP_WEBUI_SUPERVISED': ''}), \
+                patch.object(updater, '_handover') as handover:
+            res = updater.install()
+            self.assertEqual(res['state'], 'applying')
+            deadline = time.monotonic() + 5
+            while updater.state()['state'] == 'applying' and time.monotonic() < deadline:
+                time.sleep(0.02)
+
+        handover.assert_not_called()
+        self.assertEqual(self.quiesced, [])
+        self.assertEqual(updater.state()['state'], 'current')
+        self.assertEqual((self.live / 'frontend' / 'dist' / 'index.html').read_text(encoding='utf-8'), '<html>v2</html>')
+        self.assertNotEqual(frontend_fingerprint(self.live), before_hash)
+        self.assertEqual(updated_commits, [state['latest']['version']])
+        result = json.loads((self.live / 'log' / 'update-result.json').read_text(encoding='utf-8'))
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['mode'], 'hot')
+
+    def test_backend_change_requires_worker_restart(self):
+        self.push_file('module/sample.py', 'x = 1', 'backend change')
+        state = self.u.check()
+        self.assertFalse(state['latest']['hot_reloadable'])
+        done = threading.Event()
+        with patch.object(self.u, '_handover', side_effect=done.set) as handover:
+            self.u.install()
+            self.assertEqual(self.quiesced, [True])
+            self.busy = False
+            self.assertTrue(done.wait(3))
+            handover.assert_called_once()
+
+    def test_hot_update_rejects_when_remote_adds_backend_change(self):
+        self.push_file('frontend/dist/index.html', '<html>v1</html>', 'build v1')
+        Git(self.live).apply()
+        self.push_file('frontend/dist/index.html', '<html>v2</html>', 'build v2')
+        checked = self.u.check()
+        target = checked['latest']['version']
+        # Before applying, remote receives a backend commit
+        self.push_file('module/new_api.py', 'y = 2', 'backend change')
+        self.u.status['state'] = 'applying'
+        self.u._apply_hot_update(target)
+        self.assertEqual(self.u.state()['state'], 'error')
+        self.assertIn('改变', self.u.state()['error'])
+        self.assertEqual((self.live / 'frontend' / 'dist' / 'index.html').read_text(encoding='utf-8'), '<html>v1</html>')
 
 if __name__=='__main__':
     unittest.main()

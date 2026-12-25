@@ -6,6 +6,23 @@ import subprocess
 
 from module.config.config import Config
 
+HOT_RELOAD_PREFIXES = ('frontend/', 'docs/')
+HOT_RELOAD_FILES = frozenset({'README.md', 'AGENTS.md', 'CLAUDE.md', 'LICENSE', '.gitignore'})
+
+
+def is_hot_reloadable_paths(paths) -> bool:
+    """Return True only when every changed path is frontend/docs and needs no worker restart."""
+    if not paths:
+        return False
+    for raw in paths:
+        path = str(raw).strip().replace('\\', '/')
+        if not path:
+            continue
+        if path in HOT_RELOAD_FILES or path.startswith(HOT_RELOAD_PREFIXES):
+            continue
+        return False
+    return True
+
 
 class Git:
     def __init__(self, root):
@@ -52,6 +69,12 @@ class Git:
         if self.run('status', '--porcelain', '--untracked-files=all'):
             raise ValueError('仓库有未提交的修改或未跟踪文件，请先提交或移走再更新')
 
+    def changed_files(self, current, target):
+        if not current or not target or current == target:
+            return []
+        raw = self.run('diff', '--name-only', current, target, '--')
+        return [line.strip() for line in raw.splitlines() if line.strip()]
+
     def inspect(self):
         target = self.fetch()
         current = self.run('rev-parse', 'HEAD')
@@ -63,7 +86,9 @@ class Git:
         commits = self.run('log', '--format=%H%x09%cs%x09%s', f'{current}..{target}', '--')
         entries = [dict(zip(('sha', 'date', 'subject'), line.split('\t', 2)))
                    for line in commits.splitlines() if line]
-        return {'current': current, 'target': target, 'branch': self.branch, 'commits': entries}
+        files = self.changed_files(current, target) if entries else []
+        return {'current': current, 'target': target, 'branch': self.branch, 'commits': entries,
+                'changed_files': files, 'hot_reloadable': is_hot_reloadable_paths(files)}
 
     def apply(self, target=None):
         self.ensure_clean()
