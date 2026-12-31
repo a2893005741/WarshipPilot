@@ -51,6 +51,8 @@ class SchemaTest(unittest.TestCase):
                     if field['storage']!='legacy':continue
                     count+=1
                     expected=original[field['key']].get('legacy_options_in_order')
+                    if expected and field['key'] in ('章', '章B', '章C'):
+                        expected=['惊雷行动' if label=='最强之舟' else label for label in expected]
                     if expected:self.assertEqual([o['label'] for o in field['option']],expected)
         self.assertEqual(count,506)
 

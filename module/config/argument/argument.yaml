@@ -1832,7 +1832,7 @@ sortie_a:
       - value: 9
         label: 十
       - value: 10
-        label: 最强之舟
+        label: 惊雷行动
     图:
       name: 图
       type: select
@@ -3949,7 +3949,7 @@ sortie_b:
       - value: 9
         label: 十
       - value: 10
-        label: 最强之舟
+        label: 惊雷行动
     图B:
       name: 图
       type: select
@@ -6066,7 +6066,7 @@ sortie:
       - value: 9
         label: 十
       - value: 10
-        label: 最强之舟
+        label: 惊雷行动
     图C:
       name: 图
       type: select
