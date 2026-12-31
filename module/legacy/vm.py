@@ -14,15 +14,7 @@ import cv2
 import numpy as np
 from lupa.lua52 import LuaRuntime
 
-from module.event.jinglei import (
-    DETAIL_CLOSE_BTN,
-    DUAL_ENTRY_STAGES,
-    ENTRY_BTNS,
-    OVERVIEW_BACK_BTN,
-    STAGE_NAMES,
-    JingLeiAdapter,
-    to_legacy_canvas,
-)
+from module.event.adapter import EventAdapter, to_legacy_canvas
 from module.ui.assets import EXERCISE_TITLE_561
 from module.vision.color import _scan_order
 
@@ -116,7 +108,7 @@ class LegacyVM:
                 self.config[plan['switch']] = True
             suffix = plan['code']
             if int(self.config.get('章' + suffix, 0)) == 10:
-                self.event_adapter = JingLeiAdapter(resources)
+                self.event_adapter = EventAdapter(resources)
                 self._event_target_map = int(self.config.get('图' + suffix, 0)) + 1
                 self._event_raw_entry = int(self.config.get('入口' + suffix, 0))
         if task == 'campaign':
@@ -156,9 +148,9 @@ class LegacyVM:
         self.globals[b'host_continue'] = self.expedition_continue
         self.globals[b'host_decisive_clear'] = self.decisive_clear
         self.globals[b'host_exercise_page'] = self.exercise_page
-        self.globals[b'host_jinglei_state'] = self.jinglei_state
-        self.globals[b'host_jinglei_stage'] = self.jinglei_stage
-        self.globals[b'host_jinglei_tap'] = self.jinglei_tap
+        self.globals[b'host_jinglei_state'] = self.event_state
+        self.globals[b'host_jinglei_stage'] = self.event_stage
+        self.globals[b'host_jinglei_tap'] = self.event_tap
         self.globals[b'host_split'] = lambda value,separator: self.lua.table_from(value.split(separator))
         # Old TableSize also measures strings: 当前日期() pads "5" to "05" with it.
         self.lua.execute(b'''
@@ -184,11 +176,18 @@ class LegacyVM:
         self.globals[b'Cjson'][b'Encode'] = lambda value: json.dumps(self.from_lua(value), ensure_ascii=False).encode()
         self.globals[b'Cjson'][b'Decode'] = lambda value: self.to_lua(json.loads(text(value)))
         # Preserve original recognition; handle only the newer expedition dialog
-        # and the current event (惊雷行动) pages when 章 == 最强之舟.
-        ov_bx, ov_by = to_legacy_canvas(*OVERVIEW_BACK_BTN)
-        dt_cx, dt_cy = to_legacy_canvas(*DETAIL_CLOSE_BTN)
-        ea_x, ea_y = to_legacy_canvas(*ENTRY_BTNS['alpha'])
-        eb_x, eb_y = to_legacy_canvas(*ENTRY_BTNS['beta'])
+        # and the active event pages when 章 == 10.
+        if self.event_adapter is not None:
+            ev_cfg = self.event_adapter.config
+            ov_bx, ov_by = to_legacy_canvas(*ev_cfg.overview_back_btn)
+            dt_cx, dt_cy = to_legacy_canvas(*ev_cfg.detail_close_btn)
+            ea_x, ea_y = to_legacy_canvas(*ev_cfg.entry_btns['alpha'])
+            eb_x, eb_y = to_legacy_canvas(*ev_cfg.entry_btns['beta'])
+        else:
+            ov_bx, ov_by = to_legacy_canvas(48, 42)
+            dt_cx, dt_cy = to_legacy_canvas(1232, 74)
+            ea_x, ea_y = to_legacy_canvas(1105, 430)
+            eb_x, eb_y = to_legacy_canvas(1106, 498)
         page_source = b'''
             local original = ''' + identifier('现在画面') + b'''
             ''' + identifier('现在画面') + b''' = function(...)
@@ -395,9 +394,11 @@ class LegacyVM:
         self._pending_halt = halt
         raise halt
 
-    def jinglei_state(self, useful):
+    def event_state(self, useful):
         if self.event_adapter is None or self.image is None:
             return None
+        cfg = self.event_adapter.config
+        ev_name = cfg.name
         useful_flag = bool(useful)
         stage = self.event_adapter.detect_stage_detail(self.image)
         if stage is not None:
@@ -406,25 +407,26 @@ class LegacyVM:
             if not useful_flag:
                 return b'close_detail'
             if self._event_target_map not in range(7, 13):
-                self._halt_from_lua('《惊雷行动》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
+                self._halt_from_lua(f'《{ev_name}》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
             if stage != self._event_target_map:
                 self._event_entry_attempts = 0
                 return b'stage_ready'
             if self._event_raw_entry not in (0, 1):
-                self._halt_from_lua('《惊雷行动》仅支持 α 或 β 入口，请修改出征“入口”设置')
+                self._halt_from_lua(f'《{ev_name}》仅支持 α 或 β 入口，请修改出征“入口”设置')
             target_entry = 'beta' if self._event_raw_entry == 1 else 'alpha'
-            if target_entry == 'beta' and stage not in DUAL_ENTRY_STAGES:
-                self._halt_from_lua(f'{STAGE_NAMES[stage]} 仅有 α 入口，请将出征“入口”设为 α')
+            stage_label = cfg.stage_names.get(stage, f'Ex-{stage}')
+            if target_entry == 'beta' and stage not in cfg.dual_entry_stages:
+                self._halt_from_lua(f'{stage_label} 仅有 α 入口，请将出征“入口”设为 α')
             alpha_state, beta_state = self.event_adapter.detect_entry_states(self.image)
             cur_state = beta_state if target_entry == 'beta' else alpha_state
             entry_label = 'β入口' if target_entry == 'beta' else 'α入口'
             if cur_state == 'locked':
-                self._halt_from_lua(f'{STAGE_NAMES[stage]} 的 {entry_label} 尚未解锁，请先在游戏内通关前置点后再出征')
+                self._halt_from_lua(f'{stage_label} 的 {entry_label} 尚未解锁，请先在游戏内通关前置点后再出征')
             if cur_state == 'off':
                 self._event_entry_attempts += 1
                 if self._event_entry_attempts > 3:
-                    self._halt_from_lua(f'切换 {STAGE_NAMES[stage]} 为 {entry_label} 失败，请检查游戏画面')
-                self.log(f'切换 {STAGE_NAMES[stage]} 入口为 {entry_label}')
+                    self._halt_from_lua(f'切换 {stage_label} 为 {entry_label} 失败，请检查游戏画面')
+                self.log(f'切换 {stage_label} 入口为 {entry_label}')
                 return f'switch_{target_entry}'.encode()
             self._event_entry_attempts = 0
             return b'stage_ready'
@@ -436,19 +438,19 @@ class LegacyVM:
             if not useful_flag:
                 return b'close_overview'
             if self._event_target_map not in range(7, 13):
-                self._halt_from_lua('《惊雷行动》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
+                self._halt_from_lua(f'《{ev_name}》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
             return b'overview'
 
-        self._event_page = None
+        self._event_page = '港区' if self.points('83|934|2D59FF', 0.9) else None
         self._event_entry_attempts = 0
         return None
 
-    def jinglei_stage(self):
+    def event_stage(self):
         if self._event_detail_stage is None:
             return -99
         return int(self._event_detail_stage - 6)
 
-    def jinglei_tap(self, lx, ly):
+    def event_tap(self, lx, ly):
         if self.event_adapter is None or self._event_page is None:
             return None, None
         mapped = self.event_adapter.map_legacy_tap(self._event_page, float(lx), float(ly))

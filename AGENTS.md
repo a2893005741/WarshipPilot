@@ -19,6 +19,7 @@
 | 前端构建 | `npm ci --prefix frontend` 后 `npm run build --prefix frontend` |
 | 前端测试 | `npm test --prefix frontend`；手机端回归 `npm run test:mobile --prefix frontend` |
 | 重建页面识别规则 | `uv run python dev_tools/legacy_extract/regenerate.py [截图glob ...]` |
+| 更新活动出征 | `.venv/Scripts/python.exe -m dev_tools.update_event <capture\|build\|sync\|verify>` |
 
 ## 配置与生成文件
 
@@ -57,6 +58,7 @@
 
 - `assets/pages.json`（101 个页面的 AND/OR/NOT 识别规则）和 `assets/page_handlers.json` 由 `dev_tools/legacy_extract/` 从原字节码生成，不手动编辑。真实画面漏判时，先把截图传给 `regenerate.py` 合入 `seeds.json`，再重新生成。
 - `assets/game/` 是新版游戏界面的模板裁剪（1280×720 屏幕坐标），登记在 `templates.json`；`assets/legacy/` 是原脚本字节码、资源包与提取记录。
+- 当前活动出征数据与模板统一放在 `assets/game/event/`（`config.json` 为唯一数据源，由 `module/event/adapter.py` 加载）。每次活动更新按 `dev_tools/update_event.py`（`capture` → `build` → `sync` → `verify`）流水线执行；远端实机采图统一连接 `DESKTOP-3F63TNA`。
 - 点击目标用 `module/ui/assets.py` 的 `Button`，写明坐标来源（原脚本函数或实测截图）。
 
 ## 设备

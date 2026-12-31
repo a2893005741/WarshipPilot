@@ -1,5 +1,6 @@
-"""《惊雷行动》冬季活动困难模式（Ex-7 ~ Ex-12，含 α/β 入口）1280x720 识别与坐标映射。"""
+"""通用活动困难模式（Ex-7 ~ Ex-12，含 α/β 入口）1280x720 识别与坐标映射适配器。"""
 from dataclasses import dataclass
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -10,71 +11,68 @@ OverviewMode = Literal['hard', 'normal']
 EntryName = Literal['alpha', 'beta']
 EntryState = Literal['on', 'off', 'locked']
 
-# 1280x720 实机界面测绘坐标（来自 DESKTOP-3F63TNA 1280x720 无损截图）
-HOME_BANNER_CENTER = (1188, 348)         # 港区右侧《惊雷行动》横幅中心（原 540x960 (278, 891)）
-OVERVIEW_BACK_BTN = (48, 42)             # 活动总览页左上角返回按钮 <
-OVERVIEW_MODE_BTN = (90, 680)            # 活动总览页左下角「简单模式 / 困难模式>>>」切换按钮
-
-# 困难模式 Ex-7 ~ Ex-12（游戏内编号 7..12，对应原脚本 图=6..11）节点区域点击坐标
-HARD_STAGE_CENTERS: dict[int, tuple[int, int]] = {
-    7: (200, 220),   # Ex-7 夜幕突袭(困难)
-    8: (225, 480),   # Ex-8 港湾暗流(困难)
-    9: (530, 200),   # Ex-9 近距突击(困难)
-    10: (555, 470),  # Ex-10 短兵相接(困难)
-    11: (960, 220),  # Ex-11 火球爆发(困难)
-    12: (960, 465),  # Ex-12 以小搏大(困难)
-}
-
-STAGE_NAMES: dict[int, str] = {
-    7: 'Ex-7 夜幕突袭(困难)',
-    8: 'Ex-8 港湾暗流(困难)',
-    9: 'Ex-9 近距突击(困难)',
-    10: 'Ex-10 短兵相接(困难)',
-    11: 'Ex-11 火球爆发(困难)',
-    12: 'Ex-12 以小搏大(困难)',
-}
-
-# 有双入口（α/β）的困难关卡编号
-DUAL_ENTRY_STAGES = frozenset({9, 10, 11, 12})
-
-# 单图出击准备页右侧按钮坐标（1280x720 边框中心）
-DETAIL_CLOSE_BTN = (1232, 74)            # 右上角红色关闭 ×
-DETAIL_PREP_BTN = (1108, 621)            # 右下角蓝色「出击准备」
-ENTRY_BTNS: dict[EntryName, tuple[int, int]] = {
-    'alpha': (1105, 430),                # 第 1 个入口按钮（α入口）
-    'beta': (1106, 498),                 # 第 2 个入口按钮（β入口 / ---）
-}
-
-# 模板检索 ROI：(x1, y1, x2, y2)，留出少量容错边距
-ROI_OVERVIEW_TITLE = (548, 14, 812, 68)
-ROI_OVERVIEW_MODE_BTN = (10, 642, 188, 708)
-ROI_DETAIL_PREP_BTN = (978, 590, 1240, 654)
-ROI_DETAIL_POINTS_HEADER = (978, 86, 1238, 148)
-ROI_DETAIL_STAGE_TITLE = (82, 44, 326, 88)
-ROI_ENTRY_ALPHA = (1042, 404, 1170, 456)
-ROI_ENTRY_BETA = (1042, 473, 1170, 525)
-
-# 原脚本 main.216（540x960）旧活动坐标 -> 1280x720 实机坐标映射表
-LEGACY_OVERVIEW_TAPS: dict[tuple[int, int], tuple[int, int]] = {
-    (43, 54): OVERVIEW_MODE_BTN,
-    (399, 80): HARD_STAGE_CENTERS[7],
-    (419, 576): HARD_STAGE_CENTERS[8],
-    (416, 751): HARD_STAGE_CENTERS[9],
-    (248, 192): HARD_STAGE_CENTERS[10],
-    (201, 460): HARD_STAGE_CENTERS[11],
-    (141, 750): HARD_STAGE_CENTERS[12],
-}
-LEGACY_DETAIL_TAPS: dict[tuple[int, int], tuple[int, int]] = {
-    (485, 924): DETAIL_CLOSE_BTN,
-    (66, 838): DETAIL_PREP_BTN,
-}
-
 
 def to_legacy_canvas(sx: int | float, sy: int | float) -> tuple[int, int]:
     """将 1280x720 横屏像素坐标转换为原脚本 540x960 竖屏画布坐标。"""
     vx = round(539 - float(sy) * 539 / 719)
     vy = round(float(sx) * 959 / 1279)
     return int(vx), int(vy)
+
+
+def _pair(raw: list[int] | tuple[int, int]) -> tuple[int, int]:
+    return int(raw[0]), int(raw[1])
+
+
+def _rect(raw: list[int] | tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    return int(raw[0]), int(raw[1]), int(raw[2]), int(raw[3])
+
+
+@dataclass(frozen=True)
+class EventConfig:
+    """从 assets/game/event/config.json 加载的当前活动数据配置。"""
+
+    name: str
+    slug: str
+    home_banner_center: tuple[int, int]
+    overview_back_btn: tuple[int, int]
+    overview_mode_btn: tuple[int, int]
+    detail_close_btn: tuple[int, int]
+    detail_prep_btn: tuple[int, int]
+    entry_btns: dict[EntryName, tuple[int, int]]
+    hard_stage_centers: dict[int, tuple[int, int]]
+    stage_names: dict[int, str]
+    dual_entry_stages: frozenset[int]
+    rois: dict[str, tuple[int, int, int, int]]
+    crops: dict[str, tuple[int, int, int, int]]
+    color_check: dict[str, tuple[int, int, int, int]]
+
+    @classmethod
+    def from_dict(cls, data: dict) -> 'EventConfig':
+        return cls(
+            name=str(data['name']),
+            slug=str(data['slug']),
+            home_banner_center=_pair(data['home_banner_center']),
+            overview_back_btn=_pair(data['overview_back_btn']),
+            overview_mode_btn=_pair(data['overview_mode_btn']),
+            detail_close_btn=_pair(data['detail_close_btn']),
+            detail_prep_btn=_pair(data['detail_prep_btn']),
+            entry_btns={
+                'alpha': _pair(data['entry_btns']['alpha']),
+                'beta': _pair(data['entry_btns']['beta']),
+            },
+            hard_stage_centers={int(k): _pair(v) for k, v in data['hard_stage_centers'].items()},
+            stage_names={int(k): str(v) for k, v in data['stage_names'].items()},
+            dual_entry_stages=frozenset(int(x) for x in data['dual_entry_stages']),
+            rois={k: _rect(v) for k, v in data['rois'].items()},
+            crops={k: _rect(v) for k, v in data['crops'].items()},
+            color_check={k: _rect(v) for k, v in data['color_check'].items()},
+        )
+
+
+def load_event_config(resources: Path) -> EventConfig:
+    """加载 assets/game/event/config.json。"""
+    path = resources / 'assets' / 'game' / 'event' / 'config.json'
+    return EventConfig.from_dict(json.loads(path.read_text(encoding='utf-8')))
 
 
 def _load_rgb_template(path: Path) -> np.ndarray:
@@ -99,7 +97,7 @@ def _is_near_tap(lx: float, ly: float, target: tuple[int, int], tol: int = 8) ->
 
 
 @dataclass
-class JingLeiTemplates:
+class EventTemplates:
     overview_title_hard: np.ndarray
     overview_title_normal: np.ndarray
     mode_btn_hard: np.ndarray
@@ -114,8 +112,8 @@ class JingLeiTemplates:
     stages: dict[int, np.ndarray]
 
     @classmethod
-    def load(cls, resources: Path) -> 'JingLeiTemplates':
-        folder = resources / 'assets' / 'game' / 'event_jinglei'
+    def load(cls, resources: Path) -> 'EventTemplates':
+        folder = resources / 'assets' / 'game' / 'event'
         return cls(
             overview_title_hard=_load_rgb_template(folder / 'overview_title_hard.png'),
             overview_title_normal=_load_rgb_template(folder / 'overview_title_normal.png'),
@@ -132,34 +130,55 @@ class JingLeiTemplates:
         )
 
 
-class JingLeiAdapter:
-    """《惊雷行动》活动识别、入口切换与原脚本坐标适配。"""
+class EventAdapter:
+    """数据驱动的活动识别、入口切换与原脚本坐标适配。"""
 
     def __init__(self, resources: Path):
-        self.templates = JingLeiTemplates.load(resources)
+        self.config = load_event_config(resources)
+        self.templates = EventTemplates.load(resources)
+        c = self.config
+        self._home_taps: dict[tuple[int, int], tuple[int, int]] = {
+            (278, 891): c.home_banner_center,
+        }
+        self._overview_taps: dict[tuple[int, int], tuple[int, int]] = {
+            (43, 54): c.overview_mode_btn,
+            (399, 80): c.hard_stage_centers[7],
+            (419, 576): c.hard_stage_centers[8],
+            (416, 751): c.hard_stage_centers[9],
+            (248, 192): c.hard_stage_centers[10],
+            (201, 460): c.hard_stage_centers[11],
+            (141, 750): c.hard_stage_centers[12],
+        }
+        self._detail_taps: dict[tuple[int, int], tuple[int, int]] = {
+            (485, 924): c.detail_close_btn,
+            (66, 838): c.detail_prep_btn,
+        }
 
     def is_stage_detail_page(self, rgb: np.ndarray) -> bool:
-        """判断是否处于单图出击准备弹窗页（需优先于总览页判别）。"""
-        prep_score = _match_score(rgb, ROI_DETAIL_PREP_BTN, self.templates.detail_prep_btn)
-        header_score = _match_score(rgb, ROI_DETAIL_POINTS_HEADER, self.templates.detail_points_header)
+        """判断是否处于单图出击准备弹窗页（优先于总览页判别）。"""
+        rois = self.config.rois
+        prep_score = _match_score(rgb, rois['detail_prep_btn'], self.templates.detail_prep_btn)
+        header_score = _match_score(rgb, rois['detail_points_header'], self.templates.detail_points_header)
         return prep_score >= 0.85 and header_score >= 0.80
 
     def detect_overview(self, rgb: np.ndarray) -> OverviewMode | None:
-        """若处于《惊雷行动》选图总览页，返回 'hard' 或 'normal'；否则返回 None。"""
+        """若处于活动选图总览页，返回 'hard' 或 'normal'；否则返回 None。"""
         if self.is_stage_detail_page(rgb):
             return None
-        hard_title = _match_score(rgb, ROI_OVERVIEW_TITLE, self.templates.overview_title_hard)
-        norm_title = _match_score(rgb, ROI_OVERVIEW_TITLE, self.templates.overview_title_normal)
-        hard_btn = _match_score(rgb, ROI_OVERVIEW_MODE_BTN, self.templates.mode_btn_hard)
-        norm_btn = _match_score(rgb, ROI_OVERVIEW_MODE_BTN, self.templates.mode_btn_normal)
+        rois = self.config.rois
+        hard_title = _match_score(rgb, rois['overview_title'], self.templates.overview_title_hard)
+        norm_title = _match_score(rgb, rois['overview_title'], self.templates.overview_title_normal)
+        hard_btn = _match_score(rgb, rois['overview_mode_btn'], self.templates.mode_btn_hard)
+        norm_btn = _match_score(rgb, rois['overview_mode_btn'], self.templates.mode_btn_normal)
         hard_score = (hard_title + hard_btn) / 2
         norm_score = (norm_title + norm_btn) / 2
         if max(hard_score, norm_score) < 0.78:
             return None
-        # 模板白字+纯色底在归一化相关上分值接近，结合标题横幅 R-B 与左下按钮 B-R 通道差值做确定性判别
-        title_patch = rgb[22:60, 565:795].astype(np.int16)
+        tx1, ty1, tx2, ty2 = self.config.color_check['title_box']
+        bx1, by1, bx2, by2 = self.config.color_check['mode_btn_box']
+        title_patch = rgb[ty1:ty2, tx1:tx2].astype(np.int16)
         title_rb = float(np.mean(title_patch[:, :, 0] - title_patch[:, :, 2]))
-        btn_patch = rgb[654:696, 24:170].astype(np.int16)
+        btn_patch = rgb[by1:by2, bx1:bx2].astype(np.int16)
         btn_br = float(np.mean(btn_patch[:, :, 2] - btn_patch[:, :, 0]))
         if title_rb > 30 and btn_br > 20:
             return 'hard'
@@ -171,8 +190,9 @@ class JingLeiAdapter:
         """在单图出击准备页识别当前关卡（返回 7..12，未命中返回 None）。"""
         if not self.is_stage_detail_page(rgb):
             return None
+        roi = self.config.rois['detail_stage_title']
         scored = sorted(
-            ((_match_score(rgb, ROI_DETAIL_STAGE_TITLE, tmpl), num) for num, tmpl in self.templates.stages.items()),
+            ((_match_score(rgb, roi, tmpl), num) for num, tmpl in self.templates.stages.items()),
             reverse=True,
         )
         best_score, best_num = scored[0]
@@ -185,9 +205,10 @@ class JingLeiAdapter:
         """返回单图出击准备页 (α入口状态, β入口状态)。"""
         if not self.is_stage_detail_page(rgb):
             return None, None
+        rois = self.config.rois
         return (
-            self._classify_entry(rgb, ROI_ENTRY_ALPHA, self.templates.entry_alpha_on, self.templates.entry_alpha_off),
-            self._classify_entry(rgb, ROI_ENTRY_BETA, self.templates.entry_beta_on, self.templates.entry_beta_off),
+            self._classify_entry(rgb, rois['entry_alpha'], self.templates.entry_alpha_on, self.templates.entry_alpha_off),
+            self._classify_entry(rgb, rois['entry_beta'], self.templates.entry_beta_on, self.templates.entry_beta_off),
         )
 
     def _classify_entry(
@@ -218,11 +239,13 @@ class JingLeiAdapter:
         return mode == 'hard'
 
     def map_legacy_tap(self, page: str | None, lx: float, ly: float) -> tuple[int, int] | None:
-        """将原脚本在旧活动页的 540x960 点击坐标重映射到《惊雷行动》坐标。"""
-        if page == '最强之舟选图':
-            mapping = LEGACY_OVERVIEW_TAPS
+        """将原脚本在旧活动页/港口的 540x960 点击坐标重映射到当前活动坐标。"""
+        if page == '港区':
+            mapping = self._home_taps
+        elif page == '最强之舟选图':
+            mapping = self._overview_taps
         elif page == '最强之舟出击准备':
-            mapping = LEGACY_DETAIL_TAPS
+            mapping = self._detail_taps
         else:
             return None
         for old_pt, screen_pt in mapping.items():

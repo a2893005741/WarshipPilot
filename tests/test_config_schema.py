@@ -6,6 +6,7 @@ import unittest
 from module.config.config import Config
 from module.config.schema import schema,save_field,config_values
 from module.config.task_settings import TaskDraft,read_tasks,save_task,normalize_tasks
+from module.event import load_event_config
 from module.legacy.vm import LegacyVM
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -52,7 +53,8 @@ class SchemaTest(unittest.TestCase):
                     count+=1
                     expected=original[field['key']].get('legacy_options_in_order')
                     if expected and field['key'] in ('章', '章B', '章C'):
-                        expected=['惊雷行动' if label=='最强之舟' else label for label in expected]
+                        event_name=load_event_config(ROOT).name
+                        expected=[event_name if label=='最强之舟' else label for label in expected]
                     if expected:self.assertEqual([o['label'] for o in field['option']],expected)
         self.assertEqual(count,506)
 
