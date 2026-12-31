@@ -14,6 +14,15 @@ import cv2
 import numpy as np
 from lupa.lua52 import LuaRuntime
 
+from module.event.jinglei import (
+    DETAIL_CLOSE_BTN,
+    DUAL_ENTRY_STAGES,
+    ENTRY_BTNS,
+    OVERVIEW_BACK_BTN,
+    STAGE_NAMES,
+    JingLeiAdapter,
+    to_legacy_canvas,
+)
 from module.ui.assets import EXERCISE_TITLE_561
 from module.vision.color import _scan_order
 
@@ -69,6 +78,13 @@ class LegacyVM:
         self.snapshots = []
         self.canvas = CANVAS
         self.physical = False  # GetScreen answers the physical size (战役剩余次数 only)
+        self._pending_halt = None
+        self.event_adapter = None
+        self._event_page = None
+        self._event_detail_stage = None
+        self._event_entry_attempts = 0
+        self._event_target_map = None
+        self._event_raw_entry = 0
         def template(name):
             return cv2.imdecode(np.frombuffer((resources/'assets/game'/name).read_bytes(),np.uint8),cv2.IMREAD_COLOR)
         self.continue_templates = [(390,190,template('expedition-continue-title.png')),
@@ -98,6 +114,11 @@ class LegacyVM:
                 self.config['前远征'] = True
             else:
                 self.config[plan['switch']] = True
+            suffix = plan['code']
+            if int(self.config.get('章' + suffix, 0)) == 10:
+                self.event_adapter = JingLeiAdapter(resources)
+                self._event_target_map = int(self.config.get('图' + suffix, 0)) + 1
+                self._event_raw_entry = int(self.config.get('入口' + suffix, 0))
         if task == 'campaign':
             # 打战役 runs only with its switch on. Its SL kills and restarts the
             # game (KillApp/RunApp), which the desktop build does not do.
@@ -135,6 +156,9 @@ class LegacyVM:
         self.globals[b'host_continue'] = self.expedition_continue
         self.globals[b'host_decisive_clear'] = self.decisive_clear
         self.globals[b'host_exercise_page'] = self.exercise_page
+        self.globals[b'host_jinglei_state'] = self.jinglei_state
+        self.globals[b'host_jinglei_stage'] = self.jinglei_stage
+        self.globals[b'host_jinglei_tap'] = self.jinglei_tap
         self.globals[b'host_split'] = lambda value,separator: self.lua.table_from(value.split(separator))
         # Old TableSize also measures strings: 当前日期() pads "5" to "05" with it.
         self.lua.execute(b'''
@@ -159,36 +183,86 @@ class LegacyVM:
         self.globals[b'File'][b'Write'] = self.write_file
         self.globals[b'Cjson'][b'Encode'] = lambda value: json.dumps(self.from_lua(value), ensure_ascii=False).encode()
         self.globals[b'Cjson'][b'Decode'] = lambda value: self.to_lua(json.loads(text(value)))
-        # Preserve original recognition; handle only the newer expedition dialog.
+        # Preserve original recognition; handle only the newer expedition dialog
+        # and the current event (惊雷行动) pages when 章 == 最强之舟.
+        ov_bx, ov_by = to_legacy_canvas(*OVERVIEW_BACK_BTN)
+        dt_cx, dt_cy = to_legacy_canvas(*DETAIL_CLOSE_BTN)
+        ea_x, ea_y = to_legacy_canvas(*ENTRY_BTNS['alpha'])
+        eb_x, eb_y = to_legacy_canvas(*ENTRY_BTNS['beta'])
         page_source = b'''
             local original = ''' + identifier('现在画面') + b'''
             ''' + identifier('现在画面') + b''' = function(...)
-                if host_continue() then
-                    host_page('EXPEDITION_CONTINUE')
-                    ''' + identifier('固定延时点击') + b'''(198, 368, 700)
-                    LuaAuxLib.LuaAuxLid(13, true)
-                end
-                if host_decisive_clear() then
-                    host_page('DECISIVE_CLEAR')
-                    ''' + identifier('固定延时点击') + b'''(284, 300, 700)
-                    ''' + identifier('固定延时点击') + b'''(82, 484, 1500)
-                    LuaAuxLib.LuaAuxLid(13, true)
-                end
-                local value = original(...)
-                if value == nil and ''' + identifier('返回键') + b'''() == 1 and ''' + identifier('选项卡位置') + b'''() == 2 and host_exercise_page() then
-                    value = 'EXERCISE_PAGE'
-                    if ''' + identifier('有用') + b''' == 0 then
-                        ''' + identifier('点击按钮') + b'''('RETURN_BTN')
+                for _ = 1, 4 do
+                    if host_continue() then
+                        host_page('EXPEDITION_CONTINUE')
+                        ''' + identifier('固定延时点击') + b'''(198, 368, 700)
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    end
+                    if host_decisive_clear() then
+                        host_page('DECISIVE_CLEAR')
+                        ''' + identifier('固定延时点击') + b'''(284, 300, 700)
+                        ''' + identifier('固定延时点击') + b'''(82, 484, 1500)
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    end
+                    local ev = host_jinglei_state(''' + identifier('有用') + b''')
+                    if ev == 'close_detail' then
+                        host_page('EVENT_DETAIL')
+                        ''' + identifier('固定延时点击') + b'''(''' + f'{dt_cx}, {dt_cy}, 1000'.encode() + b''')
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    elseif ev == 'close_overview' then
+                        host_page('EVENT_OVERVIEW')
+                        ''' + identifier('固定延时点击') + b'''(''' + f'{ov_bx}, {ov_by}, 1000'.encode() + b''')
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    elseif ev == 'switch_alpha' then
+                        host_page('EVENT_DETAIL')
+                        ''' + identifier('固定延时点击') + b'''(''' + f'{ea_x}, {ea_y}, 800'.encode() + b''')
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    elseif ev == 'switch_beta' then
+                        host_page('EVENT_DETAIL')
+                        ''' + identifier('固定延时点击') + b'''(''' + f'{eb_x}, {eb_y}, 800'.encode() + b''')
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    elseif ev == 'stage_ready' then
+                        host_page('EVENT_DETAIL')
+                        return 'EVENT_DETAIL'
+                    elseif ev == 'overview' then
+                        host_page('EVENT_OVERVIEW')
+                        return 'EVENT_OVERVIEW'
+                    else
+                        local value = original(...)
+                        if value == nil and ''' + identifier('返回键') + b'''() == 1 and ''' + identifier('选项卡位置') + b'''() == 2 and host_exercise_page() then
+                            value = 'EXERCISE_PAGE'
+                            if ''' + identifier('有用') + b''' == 0 then
+                                ''' + identifier('点击按钮') + b'''('RETURN_BTN')
+                            end
+                        end
+                        host_page(value)
+                        return value
                     end
                 end
+                local value = original(...)
                 host_page(value)
                 return value
             end
         '''
         for marker,value in {'EXPEDITION_CONTINUE':'继续远征确认','DECISIVE_CLEAR':'决战确认通关',
-                             'EXERCISE_PAGE':'出征-演习','RETURN_BTN':'点击返回'}.items():
+                             'EXERCISE_PAGE':'出征-演习','RETURN_BTN':'点击返回',
+                             'EVENT_OVERVIEW':'最强之舟选图','EVENT_DETAIL':'最强之舟出击准备'}.items():
             page_source=page_source.replace(marker.encode(),value.encode())
         self.lua.execute(page_source)
+        if self.event_adapter is not None:
+            self.lua.execute(b'''
+                ''' + identifier('最强之舟第几图') + b''' = function()
+                    return host_jinglei_stage()
+                end
+                local orig_tap = ''' + identifier('随机点击') + b'''
+                ''' + identifier('随机点击') + b''' = function(x, y)
+                    local nx, ny = host_jinglei_tap(x, y)
+                    if nx ~= nil and ny ~= nil then
+                        return orig_tap(nx, ny)
+                    end
+                    return orig_tap(x, y)
+                end
+            ''')
         # 战役剩余次数与判断导驱防驱依赖物理画布（720x1280）；执行后恢复 540x960 画布。
         self.globals[b'host_physical'] = self.set_physical
         for wrapped in ('战役剩余次数', '判断导驱防驱'):
@@ -253,7 +327,7 @@ class LegacyVM:
             end'''
             entry = self.lua.eval(entry_source.replace(b'WAIT_PLAN', '挂远征'.encode()))(
                 self.globals[identifier('收远征')], self.globals[identifier('出征战斗')])
-        self.resume = self.lua.eval(b'''
+        raw_resume = self.lua.eval(b'''
             function(f)
                 local t = coroutine.create(f)
                 local function budget() error('Original task exceeded instruction budget') end
@@ -265,6 +339,19 @@ class LegacyVM:
                 end
             end
         ''')(entry)
+
+        def _resume(*args):
+            self._pending_halt = None
+            try:
+                return raw_resume(*args)
+            except Exception as exc:
+                if self._pending_halt is not None:
+                    halt = self._pending_halt
+                    self._pending_halt = None
+                    raise halt from exc
+                raise
+
+        self.resume = _resume
         for name in [b'execute', b'exit', b'remove', b'rename', b'getenv', b'tmpname']:
             self.globals[b'os'][name] = None
         for name in [b'io', b'package', b'require', b'dofile', b'loadfile']:
@@ -302,6 +389,72 @@ class LegacyVM:
 
     def exercise_page(self):
         return self.points(EXERCISE_TITLE_561, 0.9)
+
+    def _halt_from_lua(self, message):
+        halt = LegacyHalt(message)
+        self._pending_halt = halt
+        raise halt
+
+    def jinglei_state(self, useful):
+        if self.event_adapter is None or self.image is None:
+            return None
+        useful_flag = bool(useful)
+        stage = self.event_adapter.detect_stage_detail(self.image)
+        if stage is not None:
+            self._event_page = '最强之舟出击准备'
+            self._event_detail_stage = stage
+            if not useful_flag:
+                return b'close_detail'
+            if self._event_target_map not in range(7, 13):
+                self._halt_from_lua('《惊雷行动》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
+            if stage != self._event_target_map:
+                self._event_entry_attempts = 0
+                return b'stage_ready'
+            if self._event_raw_entry not in (0, 1):
+                self._halt_from_lua('《惊雷行动》仅支持 α 或 β 入口，请修改出征“入口”设置')
+            target_entry = 'beta' if self._event_raw_entry == 1 else 'alpha'
+            if target_entry == 'beta' and stage not in DUAL_ENTRY_STAGES:
+                self._halt_from_lua(f'{STAGE_NAMES[stage]} 仅有 α 入口，请将出征“入口”设为 α')
+            alpha_state, beta_state = self.event_adapter.detect_entry_states(self.image)
+            cur_state = beta_state if target_entry == 'beta' else alpha_state
+            entry_label = 'β入口' if target_entry == 'beta' else 'α入口'
+            if cur_state == 'locked':
+                self._halt_from_lua(f'{STAGE_NAMES[stage]} 的 {entry_label} 尚未解锁，请先在游戏内通关前置点后再出征')
+            if cur_state == 'off':
+                self._event_entry_attempts += 1
+                if self._event_entry_attempts > 3:
+                    self._halt_from_lua(f'切换 {STAGE_NAMES[stage]} 为 {entry_label} 失败，请检查游戏画面')
+                self.log(f'切换 {STAGE_NAMES[stage]} 入口为 {entry_label}')
+                return f'switch_{target_entry}'.encode()
+            self._event_entry_attempts = 0
+            return b'stage_ready'
+
+        overview = self.event_adapter.detect_overview(self.image)
+        if overview is not None:
+            self._event_page = '最强之舟选图'
+            self._event_entry_attempts = 0
+            if not useful_flag:
+                return b'close_overview'
+            if self._event_target_map not in range(7, 13):
+                self._halt_from_lua('《惊雷行动》当前仅适配困难模式（请将“图”设为“七”至“十二”，对应 Ex-7 至 Ex-12）')
+            return b'overview'
+
+        self._event_page = None
+        self._event_entry_attempts = 0
+        return None
+
+    def jinglei_stage(self):
+        if self._event_detail_stage is None:
+            return -99
+        return int(self._event_detail_stage - 6)
+
+    def jinglei_tap(self, lx, ly):
+        if self.event_adapter is None or self._event_page is None:
+            return None, None
+        mapped = self.event_adapter.map_legacy_tap(self._event_page, float(lx), float(ly))
+        if mapped is None:
+            return None, None
+        return mapped[0], mapped[1]
 
     def set_physical(self, value):
         self.physical = bool(value)
@@ -421,7 +574,13 @@ class LegacyVM:
         if command==193:
             value=self.config.get(text(args[0]), '')
             return value.encode() if isinstance(value,str) else value
-        if command==229:return 1 if self.points(args[0],args[1] if len(args)>1 else .9) else 0
+        if command==229:
+            expr = text(args[0])
+            if self.event_adapter is not None and self.image is not None:
+                resolved = self.event_adapter.resolve_legacy_points(self.image, expr)
+                if resolved is not None:
+                    return 1 if resolved else 0
+            return 1 if self.points(expr, args[1] if len(args)>1 else .9) else 0
         if command==2:return 0 if self.compare(*args[:4]) else -1
         if command in (1,119):return ''.join(f'{v:02X}' for v in self.pixel(*args[:2])[::-1]).encode()
         if command==160:
