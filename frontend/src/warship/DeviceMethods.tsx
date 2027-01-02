@@ -14,6 +14,7 @@ export type DeviceState = {
   control_method: string;
   mumu_path: string;
   auto_restart_emulator: boolean;
+  auto_restart_game?: boolean;
   screenshot_methods: string[];
   control_methods: string[];
   ready: boolean;
@@ -64,6 +65,7 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
   const [control, setControl] = useState("ADB");
   const [mumu, setMumu] = useState("");
   const [autoRestart, setAutoRestart] = useState(true);
+  const [autoRestartGame, setAutoRestartGame] = useState(true);
   const [clickReady, setClickReady] = useState(false);
   const [serialInput, setSerialInput] = useState(serial);
   useEffect(() => { setSerialInput(serial); }, [serial]);
@@ -73,12 +75,19 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
       setControl(device.control_method);
       setMumu(device.mumu_path);
       setAutoRestart(device.auto_restart_emulator);
+      setAutoRestartGame(device.auto_restart_game ?? true);
     }
-  }, [device?.screenshot_method, device?.control_method, device?.mumu_path, device?.auto_restart_emulator]);
+  }, [device?.screenshot_method, device?.control_method, device?.mumu_path, device?.auto_restart_emulator, device?.auto_restart_game]);
   if (!device) return null;
   const running = device.benchmark.running;
   const save = (s = shot, c = control) =>
-    api("device-config", { screenshot_method: s, control_method: c, mumu_path: mumu, auto_restart_emulator: autoRestart }).then(onChanged).catch((e) => onError(e.message));
+    api("device-config", {
+      screenshot_method: s,
+      control_method: c,
+      mumu_path: mumu,
+      auto_restart_emulator: autoRestart,
+      auto_restart_game: autoRestartGame,
+    }).then(onChanged).catch((e) => onError(e.message));
   const bench = (kind: "screenshot" | "click") =>
     api("benchmark", { kind, methods: [] }).then(() => { setClickReady(false); onChanged(); }).catch((e) => onError(e.message));
   const status = device.ready ? "已就绪" : connected ? "未初始化" : "未连接";
@@ -110,6 +119,12 @@ export default function DeviceMethods({ api, device, serial, connectError, conne
         <label className="warship-check">
           <input type="checkbox" checked={autoRestart} onChange={(e) => setAutoRestart(e.target.checked)} disabled={running} />
           崩溃后自动重启
+        </label>
+      </Row>
+      <Row label="异常自动重启游戏" help="调度期间，任务连续失败 3 次且完成截图和故障日志保存后，自动重启舰 R 并回到港区继续调度（最多连续重启 2 次）。分辨率错误、设备断线和需人工处理的中断不会触发。">
+        <label className="warship-check">
+          <input type="checkbox" checked={autoRestartGame} onChange={(e) => setAutoRestartGame(e.target.checked)} disabled={running} />
+          重试失败后自动重启游戏
         </label>
       </Row>
       <Row label="应用设置" help={device.error ? `初始化失败：${device.error}` : "保存后重新初始化截图与控制。"}>

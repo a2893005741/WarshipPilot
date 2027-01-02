@@ -19,7 +19,9 @@ SUPPORTED = ('expedition', 'sortie_a', 'sortie_b', 'sortie', 'campaign', 'exerci
 SOURCES = {'expedition': 'native', 'sortie_a': 'original_lua_functions', 'sortie_b': 'original_lua_functions',
            'sortie': 'original_lua_functions', 'campaign': 'original_lua_functions',
            'exercise': 'original_lua_functions', 'reward': 'original_lua_functions',
-           'decisive': 'original_lua_functions'}
+           'decisive': 'original_lua_functions', 'restart': 'native'}
+MAX_TASK_FAILURES = 3
+MAX_GAME_RESTARTS = 2
 DECISIVE_REASONS = {'limit': '今日决战次数已打完', 'tickets': '决战票已用完'}
 BURST = 0.4  # seconds: the original taps a button 5 times with 100 ms waits
 CAMPAIGN_BATH = timedelta(milliseconds=900000)  # original: 战役泡澡时间戳 + 900000
@@ -48,6 +50,23 @@ def _is_transport_error(error) -> bool:
     )):
         return True
     return bool(re.search(r'device\s+.*\s+not found', msg))
+
+
+def _is_non_restartable_error(error) -> bool:
+    """判断异常是否属于不可通过重启游戏恢复的故障（分辨率、人工接管或环境占用）。"""
+    msg = str(error)
+    return any(token in msg for token in (
+        'ScreenSizeError',
+        '分辨率设为 1280×720',
+        '仅支持1280×720',
+        '画布',
+        '坐标越界',
+        'EmulatorNotRunningError',
+        'RequestHumanTakeover',
+        '旧脚本或提取工具仍在运行',
+        '没有安装战舰少女R',
+        '设备上没有安装',
+    ))
 
 
 def clock(seconds):
@@ -160,6 +179,9 @@ class TaskController:
         self.scheduler = False
         self.update_pending = False
         self.failures = {}
+        self.game_restarts = 0
+        self.pending_restart = None
+        self.restarting_task = ''
         self.due = self.load_due()
         self.delay_until = 0.
         self.first_resume = True
@@ -286,80 +308,129 @@ class TaskController:
 
     def native_done(self, run, status):
         # Called from the worker thread.
+        if status == 'fault' and not _is_transport_error(run.error) and hasattr(self.runtime, 'refresh_fault_frame'):
+            self.runtime.refresh_fault_frame()
+        restart_info = None
+        task = ''
         with self.runtime.lock:
             if run is not self.native:
                 return
             self.native = None
             self.mirror(run)
-            result = run.result
-            if status == 'completed':
-                self.failures.pop(self.result['task'], None)
-                self.result['collected'] = getattr(result, 'collected', 0)
-                self.result.update(status='completed', action='远征检查完成，已回港', ended=now())
-                task = self.result['task']
-                due, reason = next_run(datetime.now(timezone.utc), self.result['settings']['interval_minutes'], result)
-                disabled_while_running = (
-                    self.result.get('status') == 'stopping'
-                    or (self.result.get('settings', {}).get('enabled')
-                        and not read_tasks(self.runtime.store.root).get(task, {}).get('enabled', False))
-                )
-                if disabled_while_running:
-                    self.due.pop(task, None)
+            task = self.result.get('task', '')
+            if task == 'restart':
+                origin = self.restarting_task
+                self.restarting_task = ''
+                if status == 'completed':
+                    if origin:
+                        self.failures.pop(origin, None)
+                        self.due[origin] = datetime.now(timezone.utc).isoformat()
+                        self.save_due()
+                    self.result.update(status='completed', action='重启完成，已回到港区，恢复调度', ended=now())
+                    msg = (
+                        f'已回到港区（连续第 {self.game_restarts}/{MAX_GAME_RESTARTS} 次），恢复调度并立即重试「{NAMES.get(origin, origin)}」'
+                        if origin else f'已回到港区（连续第 {self.game_restarts}/{MAX_GAME_RESTARTS} 次），恢复调度'
+                    )
+                    self.runtime.store.event(attr('重启游戏', msg))
+                elif status == 'stopped':
+                    self.result.update(status='stopped', action=run.error or '重启游戏已停止', ended=now())
                 else:
-                    self.due[task] = due.isoformat()
-                self.save_due()
-                collected = self.result['collected']
-                outcome = f'已收取 {collected} 次远征' if collected else '本轮没有收取远征'
-                if getattr(result, 'redeployed', 0):
-                    outcome += f'，继续派遣 {result.redeployed} 次'
-                self.runtime.store.event(attr('收取', outcome))
-                if getattr(result, 'chapters', None):
-                    mode = MODES.get(getattr(result, 'mode', ''), '')
-                    self.task_event(f'逐章倒计时（{mode}）：' + chapter_summary(result.chapters), 'debug')
-                rewards = getattr(result, 'rewards', None) or []
-                if rewards:
-                    from module.stats.catalog import ITEM_ORDER, get_item_name
-                    sf = sum(r['fuel'] for r in rewards)
-                    sa = sum(r['ammo'] for r in rewards)
-                    ss = sum(r['steel'] for r in rewards)
-                    sb = sum(r['bauxite'] for r in rewards)
-                    sg = sum(1 for r in rewards if r.get('greatSuccess'))
-                    item_totals: dict[str, tuple[str, int]] = {}
-                    for r in rewards:
-                        iid = r.get('itemId') or ''
-                        icnt = int(r.get('itemCount') or 0)
-                        if iid and icnt > 0:
-                            iname = r.get('itemName') or get_item_name(iid) or iid
-                            prev = item_totals.get(iid, (iname, 0))
-                            item_totals[iid] = (prev[0] or iname, prev[1] + icnt)
-                    ordered_ids = [k for k in ITEM_ORDER if k in item_totals] + [k for k in item_totals if k not in ITEM_ORDER]
-                    item_summary = '、'.join(f'{item_totals[k][0]}×{item_totals[k][1]}' for k in ordered_ids)
-                    gains = [f'{name} +{count}' for name, count in zip('油弹钢铝', (sf, sa, ss, sb)) if count]
-                    if item_summary:
-                        gains.append(item_summary)
-                    if sg:
-                        gains.append(f'大成功 {sg} 次')
-                    if gains:
-                        self.runtime.store.event(attr('收益', '、'.join(gains) + f'（已记录 {len(rewards)} 次）'))
-                self.runtime.store.event(attr('远征', reason))
-                self.log_end(due, disabled_while_running)
-            elif status == 'stopped':
-                self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())
+                    self.pending_restart = None
+                    self.scheduler = False
+                    self.save_due()
+                    self.result.update(status='fault', error=run.error, action='重启游戏失败，已停止调度', ended=now())
+                    self.task_event(run.error[:700], 'debug')
+                    if _is_transport_error(run.error):
+                        self._mark_device_fault(run.error)
+                    self.runtime.store.event(task_failure('restart', run.error, '调度器已停止'), 'error')
+                    launcher = getattr(self.runtime, 'launcher', None)
+                    if launcher:
+                        reason, action = failure_details(run.error)
+                        launcher.publish({'instance': '舰R', 'title': '自动重启游戏失败，调度器已停止',
+                                          'content': f'重启游戏恢复失败，{reason}。{action}'})
+                self.persist()
             else:
-                self.result.update(status='fault', error=run.error, action='已停止输入', ended=now())
-                if _is_transport_error(run.error):
-                    self._mark_device_fault(run.error)
-                self.report_fault(run.error)
-            self.persist()
+                result = run.result
+                if status == 'completed':
+                    self.failures.pop(task, None)
+                    self.game_restarts = 0
+                    self.result['collected'] = getattr(result, 'collected', 0)
+                    self.result.update(status='completed', action='远征检查完成，已回港', ended=now())
+                    due, reason = next_run(datetime.now(timezone.utc), self.result['settings']['interval_minutes'], result)
+                    disabled_while_running = (
+                        self.result.get('status') == 'stopping'
+                        or (self.result.get('settings', {}).get('enabled')
+                            and not read_tasks(self.runtime.store.root).get(task, {}).get('enabled', False))
+                    )
+                    if disabled_while_running:
+                        self.due.pop(task, None)
+                    else:
+                        self.due[task] = due.isoformat()
+                    self.save_due()
+                    collected = self.result['collected']
+                    outcome = f'已收取 {collected} 次远征' if collected else '本轮没有收取远征'
+                    if getattr(result, 'redeployed', 0):
+                        outcome += f'，继续派遣 {result.redeployed} 次'
+                    self.runtime.store.event(attr('收取', outcome))
+                    if getattr(result, 'chapters', None):
+                        mode = MODES.get(getattr(result, 'mode', ''), '')
+                        self.task_event(f'逐章倒计时（{mode}）：' + chapter_summary(result.chapters), 'debug')
+                    rewards = getattr(result, 'rewards', None) or []
+                    if rewards:
+                        from module.stats.catalog import ITEM_ORDER, get_item_name
+                        sf = sum(r['fuel'] for r in rewards)
+                        sa = sum(r['ammo'] for r in rewards)
+                        ss = sum(r['steel'] for r in rewards)
+                        sb = sum(r['bauxite'] for r in rewards)
+                        sg = sum(1 for r in rewards if r.get('greatSuccess'))
+                        item_totals: dict[str, tuple[str, int]] = {}
+                        for r in rewards:
+                            iid = r.get('itemId') or ''
+                            icnt = int(r.get('itemCount') or 0)
+                            if iid and icnt > 0:
+                                iname = r.get('itemName') or get_item_name(iid) or iid
+                                prev = item_totals.get(iid, (iname, 0))
+                                item_totals[iid] = (prev[0] or iname, prev[1] + icnt)
+                        ordered_ids = [k for k in ITEM_ORDER if k in item_totals] + [k for k in item_totals if k not in ITEM_ORDER]
+                        item_summary = '、'.join(f'{item_totals[k][0]}×{item_totals[k][1]}' for k in ordered_ids)
+                        gains = [f'{name} +{count}' for name, count in zip('油弹钢铝', (sf, sa, ss, sb)) if count]
+                        if item_summary:
+                            gains.append(item_summary)
+                        if sg:
+                            gains.append(f'大成功 {sg} 次')
+                        if gains:
+                            self.runtime.store.event(attr('收益', '、'.join(gains) + f'（已记录 {len(rewards)} 次）'))
+                    self.runtime.store.event(attr('远征', reason))
+                    self.log_end(due, disabled_while_running)
+                elif status == 'stopped':
+                    self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())
+                else:
+                    self.result.update(status='fault', error=run.error, action='已停止输入', ended=now())
+                    if _is_transport_error(run.error):
+                        self._mark_device_fault(run.error)
+                    restart_info = self.report_fault(run.error)
+                self.persist()
         if status == 'fault':
-            self.runtime.save_fault('远征停止：' + run.error[:300])
+            if task == 'restart':
+                self.runtime.save_fault('重启游戏失败：' + run.error[:300])
+            else:
+                label = '远征' if task == 'expedition' else NAMES.get(task, '任务')
+                fid = self.runtime.save_fault(f'{label}停止：' + run.error[:300])
+                if restart_info:
+                    with self.runtime.lock:
+                        if self.scheduler and not self.busy and not self.update_pending:
+                            self.pending_restart = restart_info | {'fault_id': fid}
+                            self.result['action'] = '已保存故障现场，准备重启游戏'
+                            self.persist()
         self.runtime.wake.set()
 
     def mirror(self, run):
         self.result.update(page=run.page or self.result['page'], inputs=run.inputs,
                            action=run.last_action or self.result['action'])
-        if run.worker is not None and getattr(run.worker, 'result', None) is not None:
-            self.result['collected'] = run.worker.result.collected
+        worker_result = getattr(run.worker, 'result', None) if run.worker is not None else None
+        collected = getattr(worker_result, 'collected', None)
+        if isinstance(collected, int) and not isinstance(collected, bool):
+            self.result['collected'] = collected
 
     def control(self, action, task=''):
         if self.update_pending and action in ('start', 'scheduler-start'):
@@ -371,6 +442,9 @@ class TaskController:
                 raise ValueError('请先在任务参数页启用至少一项任务')
             self.scheduler = True
             self.failures.clear()
+            self.game_restarts = 0
+            self.pending_restart = None
+            self.restarting_task = ''
             if 'expedition' in self.due:
                 # The saved time may be a retry delay, the fallback interval or
                 # a countdown the player has since changed by hand: look at
@@ -409,6 +483,8 @@ class TaskController:
         return self.state()
 
     def stop(self, message):
+        self.pending_restart = None
+        self.restarting_task = ''
         if self.native:
             # The worker stops at its next device call; it may finish an
             # in-flight screenshot/click but sends nothing afterwards.
@@ -430,9 +506,13 @@ class TaskController:
             return
         self.due.pop(task, None)
         self.failures.pop(task, None)
+        if self.pending_restart and self.pending_restart.get('task') == task:
+            self.pending_restart = None
         if self.busy and self.result.get('task') == task:
             self.stop(f'{NAMES.get(task, task)}已关闭，任务已取消')
         enabled_any = any(c['enabled'] for k, c in read_tasks(self.runtime.store.root).items() if k in SUPPORTED)
+        if not enabled_any and self.busy and self.result.get('task') == 'restart':
+            self.stop('所有任务已关闭，已取消重启游戏')
         if self.scheduler and not enabled_any:
             self.scheduler = False
             self.event('所有任务已关闭，调度器已停止')
@@ -454,25 +534,52 @@ class TaskController:
     def save_due(self):
         Config(self.runtime.store.root).save_section('Scheduler', {'NextRun': self.due, 'Enable': self.scheduler})
 
+    def _can_auto_restart_game(self, task, message) -> bool:
+        config = getattr(self.runtime, 'config', {})
+        return (
+            self.scheduler
+            and task != 'restart'
+            and not self.update_pending
+            and config.get('auto_restart_game', True) is True
+            and bool(self.runtime.serial)
+            and self.runtime.status == 'live'
+            and getattr(self.runtime, 'emulator', None) is not None
+            and not _is_transport_error(message)
+            and not _is_non_restartable_error(message)
+            and self.game_restarts < MAX_GAME_RESTARTS
+        )
+
     def report_fault(self, message):
         task = self.result.get('task')
         self.task_event(message[:700], 'debug')
         if self.scheduler and task:
-            self.task_failed(task, message)
-        else:
-            self.runtime.store.event(task_failure(task, message, '本轮任务已停止'), 'error')
+            return self.task_failed(task, message)
+        self.runtime.store.event(task_failure(task, message, '本轮任务已停止'), 'error')
+        return None
 
     def task_failed(self, task, message):
         """A failed task is retried later instead of stopping the scheduler;
-        three failures in a row stop it (the screen likely needs a human)."""
+        three failures in a row trigger an automatic game restart (if enabled)
+        or stop the scheduler."""
         self.failures[task] = self.failures.get(task, 0) + 1
-        if self.failures[task] >= 3:
+        if self.failures[task] >= MAX_TASK_FAILURES:
+            if self._can_auto_restart_game(task, message):
+                impact = (
+                    f'连续失败已达 {self.failures[task]} 次，完成截图与故障日志保存后将自动重启游戏'
+                    f'（第 {self.game_restarts + 1}/{MAX_GAME_RESTARTS} 次）'
+                )
+                self.runtime.store.event(task_failure(task, message, impact, self.failures[task]), 'warning')
+                self.save_due()
+                return {'task': task, 'reason': message}
             self.scheduler = False
             launcher = getattr(self.runtime, 'launcher', None)
             if launcher:
                 reason, action = failure_details(message)
-                launcher.publish({'instance': '舰R', 'title': '调度器已停止',
-                                  'content': f'{NAMES.get(task, task)} 连续失败 {self.failures[task]} 次，{reason}。{action}'})
+                if self.game_restarts >= MAX_GAME_RESTARTS:
+                    content = f'{NAMES.get(task, task)} 在连续重启游戏 {self.game_restarts} 次后仍连续失败 {self.failures[task]} 次，{reason}。{action}'
+                else:
+                    content = f'{NAMES.get(task, task)} 连续失败 {self.failures[task]} 次，{reason}。{action}'
+                launcher.publish({'instance': '舰R', 'title': '调度器已停止', 'content': content})
             impact, level = '调度器已停止', 'error'
         else:
             retry = read_tasks(self.runtime.store.root)[task]['interval_minutes'] if task in ('exercise', 'decisive') else 10
@@ -480,6 +587,7 @@ class TaskController:
             impact, level = f'本轮任务已停止，{retry} 分钟后重试', 'warning'
         self.runtime.store.event(task_failure(task, message, impact, self.failures[task]), level)
         self.save_due()
+        return None
 
     def persist(self):
         atomic_json(self.runtime.store.root/'log'/'automation-last-run.json', self.state())
@@ -491,9 +599,53 @@ class TaskController:
         self.runtime.next_connect = 0
         self.runtime.wake.set()
 
+    def start_game_restart(self, origin_task, reason, fault_id=''):
+        if getattr(self.runtime, 'emulator', None) is None or self.game_restarts >= MAX_GAME_RESTARTS:
+            self.scheduler = False
+            self.restarting_task = ''
+            self.save_due()
+            msg = (
+                '设备的截图/控制方式尚未初始化'
+                if getattr(self.runtime, 'emulator', None) is None
+                else f'连续重启游戏已达上限（{MAX_GAME_RESTARTS} 次）'
+            )
+            self.result.update(status='fault', task='restart', name=NAMES['restart'],
+                               action='调度器已停止', error=msg, ended=now())
+            self.runtime.store.event(task_failure('restart', msg, '调度器已停止'), 'error')
+            launcher = getattr(self.runtime, 'launcher', None)
+            if launcher:
+                launcher.publish({'instance': '舰R', 'title': '调度器已停止',
+                                  'content': f'{NAMES.get(origin_task, origin_task)} 触发自动重启失败：{msg}。'})
+            self.persist()
+            return
+        self.game_restarts += 1
+        self.restarting_task = origin_task
+        settings = {'origin_task': origin_task, 'reason': reason, 'fault_id': fault_id}
+        run = NativeRun(self.runtime, 'restart', settings, self.native_done)
+        self.result = {
+            'status': 'running', 'task': 'restart', 'name': NAMES['restart'], 'page': '',
+            'action': '准备重启游戏', 'inputs': 0, 'collected': 0, 'battles': 0,
+            'error': '', 'id': uuid.uuid4().hex, 'started': now(), 'settings': settings,
+        }
+        self.native = run
+        details = {
+            '触发任务': NAMES.get(origin_task, origin_task),
+            '连续重启': f'第 {self.game_restarts}/{MAX_GAME_RESTARTS} 次',
+        }
+        if fault_id:
+            details['故障记录'] = fault_id
+        self.log_start(details)
+        run.start()
+        self.persist()
+
     def schedule(self):
         if not self.scheduler or self.busy or self.update_pending:return
         if not self.runtime.serial or self.runtime.status != 'live':return  # wait for the device
+        if self.pending_restart is not None:
+            info = self.pending_restart
+            self.pending_restart = None
+            self.start_game_restart(info['task'], info['reason'], fault_id=info.get('fault_id', ''))
+            return
         tasks=read_tasks(self.runtime.store.root)
         current=datetime.now(timezone.utc)
         local=datetime.now().strftime('%H:%M')
@@ -519,10 +671,16 @@ class TaskController:
                     'action': '已停止输入', 'inputs': 0, 'collected': 0, 'battles': 0,
                     'error': message[:700], 'id': uuid.uuid4().hex, 'started': now(), 'ended': now(),
                 }
-                self.report_fault(message)
+                restart_info = self.report_fault(message)
                 self.persist()
+                fid = ''
                 if hasattr(self.runtime, 'save_fault'):
-                    self.runtime.save_fault(self.result['name'] + '停止：' + message[:300])
+                    fid = self.runtime.save_fault(self.result['name'] + '停止：' + message[:300])
+                if restart_info and self.scheduler and not self.busy and not self.update_pending:
+                    self.pending_restart = restart_info | {'fault_id': fid}
+                    self.result['action'] = '已保存故障现场，准备重启游戏'
+                    self.persist()
+                    self.runtime.wake.set()
 
     @staticmethod
     def screen_point(x, y):
@@ -661,6 +819,7 @@ class TaskController:
             self.due[task] = due.isoformat()
         self.save_due()
         self.failures.pop(task, None)
+        self.game_restarts = 0
         if extra:
             self.runtime.store.event(hr('战斗结算', 1))
             self.runtime.store.event(attr('统计', extra))
@@ -711,7 +870,12 @@ class TaskController:
         self.vm = self.touch = None
         if _is_transport_error(message):
             self._mark_device_fault(message)
-        self.report_fault(message)
-        self.result.update(status='fault', error=message[:700], action='已停止输入')
+        restart_info = self.report_fault(message)
+        self.result.update(status='fault', error=message[:700], action='已停止输入', ended=now())
         self.persist()
-        self.runtime.save_fault(self.result['name'] + '停止：' + message[:300])
+        fid = self.runtime.save_fault(self.result['name'] + '停止：' + message[:300])
+        if restart_info and self.scheduler and not self.busy and not self.update_pending:
+            self.pending_restart = restart_info | {'fault_id': fid}
+            self.result['action'] = '已保存故障现场，准备重启游戏'
+            self.persist()
+        self.runtime.wake.set()

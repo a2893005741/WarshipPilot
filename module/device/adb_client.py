@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 from module.base.nemu_ipc import NemuIpcImpl
+from module.device.compat import DICT_PACKAGE_TO_ACTIVITY
 
 GAME_PACKAGE = "com.huanmeng.zhanjian2"
 OLD_PACKAGE = "com.mcmpnknkmcmlmkno.shipwarrliverfree"
@@ -81,13 +82,39 @@ class Adb:
     def shell(self, serial: str, *args: str) -> str:
         return self.run("-s", serial, "shell", *args).decode("utf-8", errors="replace").strip()
 
+    def is_game_foreground(self, serial: str, package: str = GAME_PACKAGE) -> bool:
+        """检查目标游戏应用当前是否位于前台。"""
+        activity = self.shell(serial, 'dumpsys', 'activity', 'activities')
+        return any(package + '/' in line for line in activity.splitlines() if 'ResumedActivity' in line)
+
+    def stop_app(self, serial: str, package: str = GAME_PACKAGE) -> None:
+        """通过 am force-stop 强制停止目标游戏。"""
+        self.input_checked = 0.0
+        self.shell(serial, 'am', 'force-stop', package)
+
+    def start_app(self, serial: str, package: str = GAME_PACKAGE) -> None:
+        """优先通过 am start 启动游戏，失败时回退 monkey。"""
+        self.input_checked = 0.0
+        activity = DICT_PACKAGE_TO_ACTIVITY.get(package)
+        if activity:
+            out = self.shell(
+                serial, 'am', 'start', '-a', 'android.intent.action.MAIN',
+                '-c', 'android.intent.category.LAUNCHER', '-n', f'{package}/{activity}'
+            )
+            if 'Error:' not in out and 'Permission Denial' not in out:
+                return
+        out = self.shell(
+            serial, 'monkey', '-p', package, '-c', 'android.intent.category.LAUNCHER', '--pct-syskeys', '0', '1'
+        )
+        if 'No activities found' in out or 'inaccessible' in out:
+            raise RuntimeError(f'无法启动游戏 {package}：{out[:200]}')
+
     def ensure_input_ready(self, serial):
         # Any connected instance may receive input, but only while the game is
         # in front and no other automation (old script / probes) runs on it.
         if time.monotonic()-self.input_checked<2:
             return
-        activity=self.shell(serial,'dumpsys','activity','activities')
-        if not any(GAME_PACKAGE+'/' in line for line in activity.splitlines() if 'ResumedActivity' in line):
+        if not self.is_game_foreground(serial):
             raise RuntimeError('舰R不在前台，已停止输入')
         processes=self.shell(serial,'ps','-A','-o','ARGS')
         if OLD_PACKAGE in processes or 'frida-server' in processes:

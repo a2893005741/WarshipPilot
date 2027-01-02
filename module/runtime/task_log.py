@@ -6,7 +6,7 @@ from module.logger import attr, error_context
 
 NAMES = {'expedition': '远征', 'sortie_a': '出征方案 A', 'sortie_b': '出征方案 B',
          'sortie': '出征方案 C', 'campaign': '战役', 'exercise': '演习',
-         'reward': '任务奖励', 'decisive': '决战'}
+         'reward': '任务奖励', 'decisive': '决战', 'restart': '重启游戏'}
 
 
 def task_details(task, config):
@@ -67,6 +67,12 @@ def failure_details(message):
         return '未能确认任务完成', '检查游戏画面，确认是否已经回港'
     if '提前返回' in message:
         return '演习提前结束', '检查两页演习对手是否还有可挑战的目标'
+    if '账号登录' in message:
+        return '需要手动登录账号', '在模拟器内完成登录后重新启动调度'
+    if '重启游戏超时' in message:
+        return '重启后未能进入港区', '检查模拟器网络、游戏更新弹窗或登录状态'
+    if '已退到后台或闪退' in message:
+        return '重启后游戏再次退出', '检查模拟器内存和游戏客户端是否正常'
     if 'ScreenSizeError' in message or '画布' in message:
         return '画面尺寸不匹配', '将模拟器设为 1280×720 横屏'
     if '不在前台' in message:

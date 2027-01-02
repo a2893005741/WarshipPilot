@@ -181,7 +181,7 @@ def create_app(runtime: Runtime, key: str, shutdown):
                 return JSONResponse(await asyncio.to_thread(
                     runtime.save_device_settings, str(body.get("screenshot_method", "")),
                     str(body.get("control_method", "")), str(body.get("mumu_path", "")),
-                    body.get("auto_restart_emulator")))
+                    body.get("auto_restart_emulator"), body.get("auto_restart_game")))
             if action == "benchmark":
                 methods = [str(m) for m in body.get("methods", [])][:10]
                 return JSONResponse(await asyncio.to_thread(runtime.start_benchmark, str(body.get("kind", "")), methods))

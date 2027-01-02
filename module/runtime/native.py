@@ -9,10 +9,12 @@ import threading
 import time
 import traceback
 
+from module.device.adb_client import GAME_PACKAGE
 from module.expedition.expedition import Expedition
+from module.runtime.restart import GameRestart
 from module.runtime.task_log import NAMES
 
-NATIVE_TASKS = {'expedition': Expedition}
+NATIVE_TASKS = {'expedition': Expedition, 'restart': GameRestart}
 
 
 class TaskStopped(Exception):
@@ -46,8 +48,27 @@ class GatedDevice:
             self.runtime.emulator.click(x, y)
         self.run.inputs += 1
         page = self.run.page
-        self.run.last_action = f'正在处理{page}' if page else '检查远征舰队'
-        self.runtime.store.event(f'[{NAMES[self.run.task]}] tap {int(x)},{int(y)}', 'debug')
+        self.run.last_action = f'正在处理{page}' if page else ('重启游戏中' if self.run.task == 'restart' else '检查远征舰队')
+        self.runtime.store.event(f'[{NAMES.get(self.run.task, self.run.task)}] tap {int(x)},{int(y)}', 'debug')
+
+    def app_stop(self, package=GAME_PACKAGE):
+        self.gate()
+        with self.runtime.io_lock:
+            self.runtime.adb.stop_app(self.runtime.serial, package)
+        self.run.last_action = '正在强制停止游戏'
+        self.runtime.store.event(f'[{NAMES.get(self.run.task, self.run.task)}] 强制停止 {package}', 'debug')
+
+    def app_start(self, package=GAME_PACKAGE):
+        self.gate()
+        with self.runtime.io_lock:
+            self.runtime.adb.start_app(self.runtime.serial, package)
+        self.run.last_action = '正在启动游戏，等待进入港区'
+        self.runtime.store.event(f'[{NAMES.get(self.run.task, self.run.task)}] 启动 {package}', 'debug')
+
+    def app_is_foreground(self, package=GAME_PACKAGE) -> bool:
+        self.gate()
+        with self.runtime.io_lock:
+            return self.runtime.adb.is_game_foreground(self.runtime.serial, package)
 
     def sleep(self, seconds):
         self.run.stopped.wait(seconds)
@@ -85,12 +106,16 @@ class NativeRun:
         try:
             cls = NATIVE_TASKS[self.task]
             root = getattr(self.runtime.store, 'root', None)
-            kwargs = {'redeploy': self.settings.get('redeploy', True),
-                      'survey_dir': root / 'log' / 'expedition-survey' if root else None,
-                      'memory_file': root / 'log' / 'expedition-timers.json' if root else None,
-                      'stats': getattr(self.runtime, 'stats', None),
-                      'sample_exact': True} \
-                if self.task == 'expedition' else {}
+            if self.task == 'expedition':
+                kwargs = {'redeploy': self.settings.get('redeploy', True),
+                          'survey_dir': root / 'log' / 'expedition-survey' if root else None,
+                          'memory_file': root / 'log' / 'expedition-timers.json' if root else None,
+                          'stats': getattr(self.runtime, 'stats', None),
+                          'sample_exact': True}
+            elif self.task == 'restart':
+                kwargs = {'log': lambda msg: self.runtime.store.event(f'[重启游戏] {msg}')}
+            else:
+                kwargs = {}
             self.worker = cls(device, sleep=device.sleep, **kwargs)
             self.result = self.worker.run()
         except TaskStopped as exc:

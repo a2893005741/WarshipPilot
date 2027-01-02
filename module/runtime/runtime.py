@@ -77,6 +77,7 @@ class Runtime:
         self.config.setdefault('control_method', CONTROL_DEFAULT)
         self.config.setdefault('mumu_path', '')
         self.config.setdefault('auto_restart_emulator', True)
+        self.config.setdefault('auto_restart_game', True)
         self.mumu_instance = None
         self.mumu_start_deadline = 0.0
         self.next_emulator_restart = 0.0
@@ -695,6 +696,22 @@ class Runtime:
         self.store.event(f"已保存故障现场：{reason}", "debug")
         return fid
 
+    def refresh_fault_frame(self):
+        """在任务锁外尽力补抓一帧最新画面供故障日志保存。"""
+        try:
+            with self.io_lock:
+                if self.status != 'live' or not self.serial or self.emulator is None:
+                    return
+                raw, meta = self.capture()
+            with self.lock:
+                self.sequence += 1
+                self.frame = FrameRecord(png=raw, id=self.sequence, time=now(), serial=self.serial, **meta)
+                self.recent_frames[self.sequence] = self.frame
+                if len(self.recent_frames) > 8:
+                    del self.recent_frames[next(iter(self.recent_frames))]
+        except Exception:
+            pass
+
     def diagnostic(self):
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -715,6 +732,7 @@ class Runtime:
         from module.device.device import CONTROL_METHODS, SCREENSHOT_METHODS
         return {'screenshot_method': self.config['screenshot_method'], 'control_method': self.config['control_method'],
                 'mumu_path': self.config['mumu_path'], 'auto_restart_emulator': self.config['auto_restart_emulator'],
+                'auto_restart_game': self.config['auto_restart_game'],
                 'screenshot_methods': list(SCREENSHOT_METHODS),
                 'control_methods': list(CONTROL_METHODS), 'ready': self.emulator is not None,
                 'error': self.emulator_error, 'benchmark': deepcopy(self.benchmark)}
@@ -902,12 +920,15 @@ class Runtime:
                 'source': 'resource_detail',
             }
 
-    def save_device_settings(self, screenshot_method, control_method, mumu_path, auto_restart_emulator=None):
+    def save_device_settings(self, screenshot_method, control_method, mumu_path, auto_restart_emulator=None,
+                             auto_restart_game=None):
         from module.device.device import CONTROL_METHODS, SCREENSHOT_METHODS
         if screenshot_method not in SCREENSHOT_METHODS or control_method not in CONTROL_METHODS:
             raise ValueError('未知的截图或控制方式')
         if auto_restart_emulator is not None and not isinstance(auto_restart_emulator, bool):
             raise ValueError('模拟器崩溃恢复必须为布尔值')
+        if auto_restart_game is not None and not isinstance(auto_restart_game, bool):
+            raise ValueError('异常自动重启游戏必须为布尔值')
         if mumu_path and not Path(mumu_path).exists():
             raise ValueError('MuMu 路径不存在')
         with self.io_lock:
@@ -916,6 +937,8 @@ class Runtime:
             with self.lock:
                 if auto_restart_emulator is not None:
                     self.config['auto_restart_emulator'] = auto_restart_emulator
+                if auto_restart_game is not None:
+                    self.config['auto_restart_game'] = auto_restart_game
                 if not self.config['auto_restart_emulator'] or mumu_path != self.config['mumu_path']:
                     self.mumu_instance = None
                     self.mumu_start_deadline = 0.0
