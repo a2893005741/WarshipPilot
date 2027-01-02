@@ -87,3 +87,4 @@
 - 仓库只发布程序源码（参照 ALAS 的 `.gitignore`）：`log/`、`screenshots/`、`evidence/`、`config/*.json|yaml`（模板除外）、`docs/*`（许可与移植来源除外）和过程文档都不提交。
 - 提交信息使用 `feat(scope): …` / `fix(scope): …` / `docs: …` 格式，前缀之后的标题和正文都用中文。用户可见的行为变化同步更新 README.md。
 - 发布只需推送代码，WebUI 的“软件更新”会拉取远端分支，不需要打包 EXE。
+- 在本仓库中，用户要求“提交”默认指完成 `git commit` 并立即 `git push` 推送到 GitHub 远端分支，不要只做本地提交。
