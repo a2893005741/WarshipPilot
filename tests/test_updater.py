@@ -7,10 +7,14 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from deploy.git import Git, is_hot_reloadable_paths
+from module.api.alas.service import WarshipService
 from module.config.config import Config
+from module.config.task_settings import TaskDraft, save_task
+from module.runtime.native import NativeRun
+from module.runtime.runtime import Runtime
 from module.api.update_service import Updater, frontend_fingerprint
 
 
@@ -129,11 +133,158 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.quiesced,[False])
         self.assertEqual(self.u.state()['state'],'error')
 
-    def test_auto_update_installs_new_version_without_click(self):
+    def test_auto_update_installs_new_version_when_idle(self):
+        self.busy=False
         self.push('new')
         with patch.object(self.u,'install') as install:
             self.u.auto_update()
-        install.assert_called_once_with()
+        install.assert_called_once_with(interrupt=False)
+
+    def test_manual_install_stops_running_task_and_hands_over(self):
+        self.push_file('module/sample.py', 'x = 1', 'backend change')
+        stopped = []
+        updater = Updater(
+            self.live, {}, lambda: self.busy, lambda: None, lambda *a: None,
+            self.quiesced.append, self.stop,
+            stop_task=lambda: (stopped.append(True), setattr(self, 'busy', False)),
+        )
+        updater.check()
+        done = threading.Event()
+        with patch.object(updater, '_handover', side_effect=done.set) as handover:
+            updater.install()
+            self.assertEqual(self.quiesced, [True])
+            self.assertEqual(stopped, [True])
+            self.assertTrue(done.wait(3))
+            handover.assert_called_once()
+
+    def test_manual_install_pauses_real_lua_and_native_tasks_preserving_scheduler(self):
+        self.push_file('module/sample.py', 'x = 1', 'backend change')
+        with patch.object(Runtime, '_loop', return_value=None):
+            r = Runtime(self.live, Path(__file__).resolve().parents[1])
+            r.thread.join()
+        self.addCleanup(r.close)
+        save_task(self.live, 'sortie_a', TaskDraft(enabled=True, priority=1))
+        r.automation.control('scheduler-start')
+        r.automation.due['sortie_a'] = '2026-01-01T00:00:00+00:00'
+        r.automation.save_due()
+
+        def quiesce(value):
+            with r.lock:
+                r.automation.update_pending = value
+                r.automation.save_due()
+            r.wake.set()
+
+        def stop_task(reason='正在应用更新，已暂停当前任务，更新完成后自动恢复调度'):
+            with r.lock:
+                if r.automation.busy:
+                    r.automation.stop(reason)
+            r.wake.set()
+
+        updater = Updater(
+            self.live, {}, lambda: r.automation.busy or r.benchmark['running'],
+            lambda: None, r.store.webui_event, quiesce, r.stop_event, stop_task=stop_task,
+        )
+        r.updater = updater
+        updater.check()
+        service = WarshipService(r)
+
+        # Case 1: Lua task active -> immediately released, scheduler flag preserved
+        r.automation.vm = object()
+        r.automation.result.update(task='sortie_a', status='running')
+        done = threading.Event()
+        with patch.object(updater, '_handover', side_effect=done.set) as handover:
+            res = updater.install()
+            self.assertIn(res['state'], ('waiting', 'restarting'))
+            self.assertTrue(done.wait(3))
+            handover.assert_called_once()
+        self.assertFalse(r.automation.busy)
+        self.assertTrue(r.automation.scheduler)
+        self.assertTrue(Config(self.live).section('Scheduler')['Enable'])
+
+        # Reset updater state for Case 2: Native task active -> wait/cancel & finish
+        updater.status['state'] = 'available'
+        r.automation.update_pending = False
+        run = NativeRun(r, 'expedition', {}, r.automation.native_done)
+        r.automation.native = run
+        r.automation.result.update(task='expedition', status='running')
+        done2 = threading.Event()
+        with patch.object(updater, '_handover', side_effect=done2.set):
+            updater.install()
+            self.assertTrue(run.stopped.is_set())
+            self.assertTrue(service.update_status()['canCancel'])
+            r.automation.native_done(run, 'stopped')
+            self.assertTrue(done2.wait(3))
+        self.assertTrue(Config(self.live).section('Scheduler')['Enable'])
+
+    def test_cancel_waiting_update_releases_gate_and_blocks_handover(self):
+        self.push_file('module/sample.py', 'x = 1', 'backend change')
+        self.u.check()
+        done = threading.Event()
+        with patch.object(self.u, '_handover', side_effect=done.set) as handover:
+            self.u.install()
+            self.assertEqual(self.u.state()['state'], 'waiting')
+            res = self.u.cancel()
+            self.assertEqual(res['state'], 'available')
+            self.assertEqual(self.quiesced, [True, False])
+            self.busy = False
+            self.assertFalse(done.wait(0.25))
+            handover.assert_not_called()
+        with self.assertRaisesRegex(ValueError, '没有可取消'):
+            self.u.cancel()
+
+    def test_auto_update_defers_while_busy_then_runs_when_idle_and_allows_hot_reload(self):
+        # Backend change while busy -> defer without calling install/stop_task
+        self.push_file('module/sample.py', 'x = 1', 'backend change')
+        stopped = []
+        self.u.stop_task = lambda: stopped.append(True)
+        self.busy = True
+        self.u.auto_update()
+        self.assertEqual(self.u.state()['state'], 'available')
+        self.assertTrue(self.u._auto_pending)
+        self.assertEqual(stopped, [])
+
+        # Still busy -> deferred check stays idle
+        self.u.try_deferred_auto_update()
+        self.assertEqual(self.u.state()['state'], 'available')
+
+        # Becomes idle -> deferred update starts with interrupt=False
+        self.busy = False
+        done = threading.Event()
+        with patch.object(self.u, '_handover', side_effect=done.set) as handover:
+            self.u.try_deferred_auto_update()
+            self.assertTrue(done.wait(3))
+            handover.assert_called_once()
+        self.assertEqual(stopped, [])
+
+        # Race guard: install(interrupt=False) rolls back if busy flips True
+        self.push_file('module/sample2.py', 'x = 2', 'backend change 2')
+        race_quiesced = []
+        race_busy = [False]
+
+        def race_quiesce(v):
+            race_quiesced.append(v)
+            if v:
+                race_busy[0] = True
+
+        race_u = Updater(self.live, {}, lambda: race_busy[0], lambda: None, lambda *a: None,
+                         race_quiesce, self.stop)
+        race_u.check()
+        res = race_u.install(interrupt=False)
+        self.assertEqual(res['state'], 'available')
+        self.assertEqual(race_quiesced, [True, False])
+        self.assertTrue(race_u._auto_pending)
+
+        # Hot reload while busy -> applies directly without interrupting task
+        Git(self.live).apply()
+        self.push_file('frontend/dist/index.html', '<html>v1</html>', 'frontend only')
+        hot_u = Updater(self.live, {}, lambda: True, lambda: None, lambda *a: None,
+                        self.quiesced.append, self.stop, stop_task=lambda: stopped.append('hot'))
+        hot_u.auto_update()
+        deadline = time.monotonic() + 5
+        while hot_u.state()['state'] == 'applying' and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(hot_u.state()['state'], 'current')
+        self.assertEqual(stopped, [])
 
     def test_auto_update_respects_switches_and_current_version(self):
         with patch.object(self.u,'install') as install:

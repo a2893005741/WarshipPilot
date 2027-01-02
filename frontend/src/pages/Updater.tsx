@@ -107,7 +107,7 @@ export function Updater() {
         <p className="muted" role="status">
           {data.hotReloadable
             ? '本次仅涉及界面或文档更新，点击「更新」将原地生效并自动刷新页面，无需重启后台。'
-            : '本次包含后台代码更新，点击「更新」后将自动静默重启服务并刷新页面，无需手动重启软件。'}
+            : '本次包含后台代码更新，点击「更新」将安全暂停当前任务、静默重启服务并自动恢复调度。'}
         </p>
       )}
       {data.shaMismatch ? <p className="mismatch-note" role="alert"><TriangleAlert size={15}/><span>{ui('updater.shaMismatch.banner')}</span></p>

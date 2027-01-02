@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import time
 
 from deploy.git import Git
 from deploy.webui_supervisor import SUPERVISED_ENV, UPDATE_EXIT_CODE
@@ -25,16 +26,20 @@ def frontend_fingerprint(root) -> str:
 
 class Updater:
     def __init__(self, root, launch, busy, shutdown, event, quiesce=lambda value: None, stop_event=None,
-                 on_commit_updated=None):
+                 on_commit_updated=None, stop_task=None):
         self.root, self.launch = Path(root), launch
         self.launcher = None
         self.exit_code = 0
         self.busy, self.shutdown, self.event = busy, shutdown, event
         self.quiesce = quiesce
+        self.stop_task = stop_task
         self.stop_event = stop_event or threading.Event()
         self.on_commit_updated = on_commit_updated or (lambda sha: None)
         self.config = Config(root)
         self.status = {'state': 'idle', 'progress': '', 'error': '', 'latest': None, 'checked': ''}
+        self._cancel_wait = threading.Event()
+        self._auto_pending = False
+        self._auto_notice_version = ''
         result_file = self.root / 'log' / 'update-result.json'
         if result_file.exists():
             import json
@@ -82,7 +87,7 @@ class Updater:
             self.operation.release()
         return self.state()
 
-    def install(self):
+    def install(self, *, interrupt=True):
         with self.lock:
             if self.status['state'] != 'available':
                 raise ValueError('请先检查可用更新')
@@ -96,6 +101,7 @@ class Updater:
             with self.lock:
                 if self.status['state'] != 'available':
                     raise ValueError('请先检查可用更新')
+                self._auto_pending = False
                 self.status.update(state='applying', error='', progress='正在原地更新界面与文档（无需重启后台）')
             self.event('已请求原地热更新（仅界面/文档，无需重启后台）')
             threading.Thread(target=self._apply_hot_update, args=(target,), name='source-hot-update', daemon=True).start()
@@ -106,15 +112,49 @@ class Updater:
             if self.status['state'] != 'available':
                 raise ValueError('请先检查可用更新')
             Git(self.root).ensure_clean()
-            self.status.update(state='waiting', error='', progress='等待当前任务结束')
+            self._auto_pending = False
+            self._cancel_wait.clear()
+            self.status.update(
+                state='waiting',
+                error='',
+                progress='正在暂停当前任务并准备更新' if interrupt else '等待当前任务结束',
+            )
         try:
             self.quiesce(True)
+            if interrupt:
+                if self.stop_task is not None:
+                    self.stop_task()
+            elif self.busy():
+                self.quiesce(False)
+                with self.lock:
+                    if self.status['state'] == 'waiting':
+                        self.status.update(state='available', progress='')
+                    self._auto_pending = True
+                return self.state()
         except Exception:
+            try:
+                self.quiesce(False)
+            except Exception:
+                pass
             with self.lock:
-                self.status['state'] = 'available'
+                if self.status['state'] == 'waiting':
+                    self.status.update(state='available', progress='')
             raise
-        self.event('已请求源码更新，等待当前任务结束后重启')
+        if interrupt:
+            self.event('已请求源码更新，正在暂停当前任务并重启' if self.busy() else '已请求源码更新，准备重启')
+        else:
+            self.event('空闲时段触发自动更新，准备重启')
         threading.Thread(target=self._wait_and_restart, name='source-update', daemon=True).start()
+        return self.state()
+
+    def cancel(self):
+        with self.lock:
+            if self.status['state'] != 'waiting':
+                raise ValueError('当前没有可取消的等待更新')
+            self._cancel_wait.set()
+            self.status.update(state='available', progress='', error='')
+        self.quiesce(False)
+        self.event('已取消等待更新，恢复正常调度')
         return self.state()
 
     def _apply_hot_update(self, target):
@@ -171,11 +211,15 @@ class Updater:
 
     def _wait_and_restart(self):
         try:
-            while not self.stop_event.is_set():
+            while not self.stop_event.is_set() and not self._cancel_wait.is_set():
                 if not self.busy():
+                    with self.lock:
+                        if self.status['state'] != 'waiting' or self._cancel_wait.is_set():
+                            return
+                        self.status.update(state='restarting', progress='正在准备安装更新并重启服务')
                     self._handover()
                     return
-                self.stop_event.wait(0.25)
+                self.stop_event.wait(0.1)
         except Exception as exc:
             self.quiesce(False)
             with self.lock:
@@ -210,14 +254,24 @@ class Updater:
         self.shutdown()
 
     def auto_update(self):
-        """One unattended round: check, then install once the current task ends (AutoUpdate on)."""
+        """One unattended round: check, then install if idle (or immediately for hot reload)."""
         if not self.config.deploy()['Update']['AutoCheck']:
             return
         state = self.check()
         if state['state'] != 'available' or not self.config.deploy()['Git']['AutoUpdate']:
+            self._auto_pending = False
+            return
+        latest = state.get('latest') or {}
+        hot = bool(latest.get('hot_reloadable', False))
+        if not hot and self.busy():
+            self._auto_pending = True
+            version = str(latest.get('version') or '')
+            if version != self._auto_notice_version:
+                self._auto_notice_version = version
+                self.event('发现新版本，当前有任务运行，将在空闲时自动更新（也可在「软件更新」手动立即更新）')
             return
         try:
-            self.install()
+            self.install(interrupt=False)
         except ValueError as exc:
             with self.lock:
                 self.status.update(error=str(exc)[:700])
@@ -225,8 +279,36 @@ class Updater:
         except Exception as exc:  # A failed install must not stop later checks.
             self.event(f'自动更新失败：{exc}', 'warning')
 
+    def try_deferred_auto_update(self):
+        """Trigger a previously deferred backend auto-update once tasks become idle."""
+        if not self._auto_pending or self.busy():
+            return
+        deployment = self.config.deploy()
+        if not deployment['Update']['AutoCheck'] or not deployment['Git']['AutoUpdate']:
+            self._auto_pending = False
+            return
+        with self.lock:
+            if self.status['state'] != 'available':
+                self._auto_pending = False
+                return
+        try:
+            self.install(interrupt=False)
+        except ValueError as exc:
+            with self.lock:
+                self.status.update(error=str(exc)[:700])
+            self.event(f'发现新版本，但无法自动安装：{exc}', 'warning')
+        except Exception as exc:
+            self.event(f'自动更新失败：{exc}', 'warning')
+
     def start_auto_check(self, stop_event, interval=3600):
         def loop():
-            while not stop_event.wait(15 if not self.status['checked'] else interval):
-                self.auto_update()
+            next_check = time.monotonic() + (min(15, interval) if not self.status['checked'] else interval)
+            while not stop_event.is_set():
+                if time.monotonic() >= next_check:
+                    self.auto_update()
+                    next_check = time.monotonic() + interval
+                elif self._auto_pending:
+                    self.try_deferred_auto_update()
+                wait = min(10, interval) if self._auto_pending else max(0.1, next_check - time.monotonic())
+                stop_event.wait(wait)
         threading.Thread(target=loop, name='update-check', daemon=True).start()

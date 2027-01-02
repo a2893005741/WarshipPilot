@@ -302,7 +302,7 @@ class WarshipService:
                 'upstreamHead': latest.get('version') or local, 'branch': state.get('branch', ''),
                 'ahead': 0, 'behind': len(latest.get('commits') or []), 'available': available,
                 'busy': state['state'] in ('checking', 'applying', 'waiting', 'restarting'),
-                'canApply': available, 'canCancel': False, 'error': state.get('error', ''),
+                'canApply': available, 'canCancel': state['state'] == 'waiting', 'error': state.get('error', ''),
                 'frontendHash': frontend_hash,
                 'hotReloadable': bool(available and latest.get('hot_reloadable', False))}
 
@@ -325,8 +325,10 @@ class WarshipService:
             threading.Thread(target=updater.check, name='webui-update-check', daemon=True).start()
         elif action == 'apply':
             updater.install()
+        elif action == 'cancel':
+            updater.cancel()
         else:
-            raise ApiError('UNSUPPORTED', '源码更新开始后不能取消')
+            raise ApiError('UNSUPPORTED', '未知的更新操作')
         return {'accepted': True}
 
 

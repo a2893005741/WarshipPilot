@@ -81,9 +81,15 @@ def run_worker(root, args):
                 server.should_exit = True
 
         def quiesce(value):
-            with runtime.io_lock, runtime.lock:
+            with runtime.lock:
                 runtime.automation.update_pending = value
                 runtime.automation.save_due()
+            runtime.wake.set()
+
+        def stop_task(reason='正在应用更新，已暂停当前任务，更新完成后自动恢复调度'):
+            with runtime.lock:
+                if runtime.automation.busy:
+                    runtime.automation.stop(reason)
             runtime.wake.set()
 
         argv = ['--no-browser']
@@ -94,7 +100,7 @@ def run_worker(root, args):
         runtime.updater = Updater(root, {'port': port, 'argv': argv},
             busy=lambda: runtime.automation.busy or runtime.benchmark['running'],
             shutdown=shutdown, event=runtime.store.webui_event, quiesce=quiesce,
-            stop_event=runtime.stop_event,
+            stop_task=stop_task, stop_event=runtime.stop_event,
             on_commit_updated=lambda sha: setattr(runtime, 'commit', sha))
         runtime.updater.start_auto_check(runtime.stop_event)
         app = create_app(runtime, key, shutdown)
