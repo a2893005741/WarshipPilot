@@ -11,6 +11,12 @@ OverviewMode = Literal['hard', 'normal']
 EntryName = Literal['alpha', 'beta']
 EntryState = Literal['on', 'off', 'locked']
 
+QUIZ_CANCEL_BTN = (793, 407)
+QUIZ_TITLE_ROI = (376, 170, 564, 230)
+QUIZ_BODY_ROI = (528, 270, 752, 332)
+QUIZ_CONFIRM_PIXEL = (425, 409)
+QUIZ_CANCEL_PIXEL = (735, 407)
+
 
 def to_legacy_canvas(sx: int | float, sy: int | float) -> tuple[int, int]:
     """将 1280x720 横屏像素坐标转换为原脚本 540x960 竖屏画布坐标。"""
@@ -110,10 +116,14 @@ class EventTemplates:
     entry_beta_off: np.ndarray
     entry_locked: np.ndarray
     stages: dict[int, np.ndarray]
+    quiz_title: np.ndarray | None = None
+    quiz_body: np.ndarray | None = None
 
     @classmethod
     def load(cls, resources: Path) -> 'EventTemplates':
         folder = resources / 'assets' / 'game' / 'event'
+        quiz_title_path = resources / 'assets' / 'game' / 'event-quiz-title.png'
+        quiz_body_path = resources / 'assets' / 'game' / 'event-quiz-body.png'
         return cls(
             overview_title_hard=_load_rgb_template(folder / 'overview_title_hard.png'),
             overview_title_normal=_load_rgb_template(folder / 'overview_title_normal.png'),
@@ -127,6 +137,8 @@ class EventTemplates:
             entry_beta_off=_load_rgb_template(folder / 'entry_beta_off.png'),
             entry_locked=_load_rgb_template(folder / 'entry_locked.png'),
             stages={num: _load_rgb_template(folder / f'stage_ex{num}.png') for num in range(7, 13)},
+            quiz_title=_load_rgb_template(quiz_title_path) if quiz_title_path.is_file() else None,
+            quiz_body=_load_rgb_template(quiz_body_path) if quiz_body_path.is_file() else None,
         )
 
 
@@ -154,6 +166,20 @@ class EventAdapter:
             (66, 838): c.detail_prep_btn,
         }
 
+    def is_quiz_dialog(self, rgb: np.ndarray) -> bool:
+        """判断是否处于活动选图页弹出的跨天「确认答题」对话框。"""
+        if self.templates.quiz_title is None or self.templates.quiz_body is None:
+            return False
+        if _match_score(rgb, QUIZ_TITLE_ROI, self.templates.quiz_title) < 0.90:
+            return False
+        if _match_score(rgb, QUIZ_BODY_ROI, self.templates.quiz_body) < 0.90:
+            return False
+        cx, cy = QUIZ_CONFIRM_PIXEL
+        kx, ky = QUIZ_CANCEL_PIXEL
+        confirm_ok = bool(np.all(np.abs(rgb[cy, cx].astype(np.int16) - np.array([29, 125, 215])) <= 40))
+        cancel_ok = bool(np.all(np.abs(rgb[ky, kx].astype(np.int16) - np.array([156, 37, 37])) <= 40))
+        return confirm_ok and cancel_ok
+
     def is_stage_detail_page(self, rgb: np.ndarray) -> bool:
         """判断是否处于单图出击准备弹窗页（优先于总览页判别）。"""
         rois = self.config.rois
@@ -163,7 +189,7 @@ class EventAdapter:
 
     def detect_overview(self, rgb: np.ndarray) -> OverviewMode | None:
         """若处于活动选图总览页，返回 'hard' 或 'normal'；否则返回 None。"""
-        if self.is_stage_detail_page(rgb):
+        if self.is_stage_detail_page(rgb) or self.is_quiz_dialog(rgb):
             return None
         rois = self.config.rois
         hard_title = _match_score(rgb, rois['overview_title'], self.templates.overview_title_hard)

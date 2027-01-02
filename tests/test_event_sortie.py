@@ -62,6 +62,27 @@ def make_detail_frame(stage: int, alpha: str = 'on', beta: str = 'off', cfg: Eve
     return png(img)
 
 
+def make_quiz_dialog_frame(cfg: EventConfig | None = None) -> bytes:
+    """在活动选图总览页上叠加跨天「确认答题」弹窗，生成 1280x720 测试帧。"""
+    raw = make_overview_frame('hard', cfg)
+    bgr = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    img = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+    title_raw = (ROOT / 'assets' / 'game' / 'event-quiz-title.png').read_bytes()
+    title_rgb = cv2.cvtColor(cv2.imdecode(np.frombuffer(title_raw, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    th, tw = title_rgb.shape[:2]
+    img[176:176 + th, 382:382 + tw] = title_rgb
+
+    body_raw = (ROOT / 'assets' / 'game' / 'event-quiz-body.png').read_bytes()
+    body_rgb = cv2.cvtColor(cv2.imdecode(np.frombuffer(body_raw, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    bh, bw = body_rgb.shape[:2]
+    img[276:276 + bh, 535:535 + bw] = body_rgb
+
+    img[390:429, 418:556] = (29, 125, 215)
+    img[387:429, 726:862] = (156, 37, 37)
+    return png(img)
+
+
 def to_screen_xy(vx: float, vy: float) -> tuple[int, int]:
     return TaskController.screen_point(vx, vy)
 
@@ -257,6 +278,60 @@ class EventSortieTest(unittest.TestCase):
         vm = LegacyVM(ROOT, Path(mkdtemp()), 'sortie_a', {'runs': 1, 'legacy': {'章': 5, '图': 0}},
                       lambda *a: None, lambda *a: None)
         self.assertIsNone(vm.event_adapter)
+
+    def test_quiz_dialog_is_dismissed_before_selecting_stage(self):
+        from module.event.adapter import QUIZ_CANCEL_BTN
+        quiz = make_quiz_dialog_frame(self.cfg)
+        quiz_rgb = cv2.cvtColor(cv2.imdecode(np.frombuffer(quiz, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        adapter = EventAdapter(ROOT)
+        self.assertTrue(adapter.is_quiz_dialog(quiz_rgb))
+        self.assertIsNone(adapter.detect_overview(quiz_rgb))
+
+        ex11 = make_detail_frame(11, alpha='on', beta='off', cfg=self.cfg)
+        taps, logs, _ = self._run_sortie_step(
+            task='sortie_a', map_idx=10, entry_idx=0,
+            frames=[quiz, self.overview_hard, ex11],
+        )
+        self.assertTrue(any('确认答题' in msg for msg in logs))
+        self.assertAlmostEqual(taps[0][0], QUIZ_CANCEL_BTN[0], delta=10)
+        self.assertAlmostEqual(taps[0][1], QUIZ_CANCEL_BTN[1], delta=10)
+        self.assertAlmostEqual(taps[1][0], self.cfg.hard_stage_centers[11][0], delta=10)
+        self.assertAlmostEqual(taps[1][1], self.cfg.hard_stage_centers[11][1], delta=10)
+        self.assertAlmostEqual(taps[2][0], self.cfg.detail_prep_btn[0], delta=10)
+        self.assertAlmostEqual(taps[2][1], self.cfg.detail_prep_btn[1], delta=10)
+
+    def test_non_event_task_exits_event_pages_to_home(self):
+        from module.event.adapter import QUIZ_CANCEL_BTN
+        quiz = make_quiz_dialog_frame(self.cfg)
+        ex11 = make_detail_frame(11, alpha='on', beta='off', cfg=self.cfg)
+        vm = LegacyVM(ROOT, Path(mkdtemp()), 'reward', {'runs': 1, 'legacy': {}},
+                      lambda *a: None, lambda *a: None)
+        self.assertIsNone(vm.event_adapter)
+        frames = [quiz, ex11, self.overview_hard, self.home]
+        idx = 0
+        taps = []
+        vm.feed(frames[0])
+        for step in range(40):
+            res = vm.resume() if step == 0 else vm.resume(0)
+            if not isinstance(res, tuple):
+                res = (res,)
+            if res[0] == b'dead':
+                break
+            cmd, *args = res[1:]
+            if cmd == 13:
+                vm.feed(frames[min(idx, len(frames) - 1)])
+            elif cmd == 65:
+                taps.append(to_screen_xy(args[0], args[1]))
+                if idx + 1 < len(frames):
+                    idx += 1
+                vm.feed(frames[idx])
+        self.assertGreaterEqual(len(taps), 3)
+        self.assertAlmostEqual(taps[0][0], QUIZ_CANCEL_BTN[0], delta=10)
+        self.assertAlmostEqual(taps[0][1], QUIZ_CANCEL_BTN[1], delta=10)
+        self.assertAlmostEqual(taps[1][0], self.cfg.detail_close_btn[0], delta=10)
+        self.assertAlmostEqual(taps[1][1], self.cfg.detail_close_btn[1], delta=10)
+        self.assertAlmostEqual(taps[2][0], self.cfg.overview_back_btn[0], delta=10)
+        self.assertAlmostEqual(taps[2][1], self.cfg.overview_back_btn[1], delta=10)
 
     def test_update_event_build_and_sync_in_temp_workspace(self):
         with TemporaryDirectory() as tmp:

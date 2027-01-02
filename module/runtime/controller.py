@@ -3,6 +3,8 @@ inside the acquisition thread (sortie, until it is rewritten natively)."""
 from collections import deque
 from copy import deepcopy
 from datetime import datetime, timezone, timedelta
+import re
+import subprocess
 import time
 import uuid
 
@@ -27,6 +29,25 @@ EXPEDITION_MIN = timedelta(minutes=1)
 
 MODES = {'full': '全部章节重新读取', 'partial': '只补读本轮收取的章节，其余沿用记录',
          'memory': '没有远征完成，沿用记录'}
+
+
+def _is_transport_error(error) -> bool:
+    """判断异常或报错信息是否属于 ADB 传输断开或设备离线。"""
+    if isinstance(error, subprocess.TimeoutExpired):
+        return True
+    msg = str(error).strip().lower()
+    if msg == 'closed':
+        return True
+    if any(token in msg for token in (
+        'error: closed',
+        'device offline',
+        'no devices/emulators found',
+        'cannot connect',
+        'protocol fault',
+        'adb 执行失败',
+    )):
+        return True
+    return bool(re.search(r'device\s+.*\s+not found', msg))
 
 
 def clock(seconds):
@@ -326,6 +347,8 @@ class TaskController:
                 self.result.update(status='stopped', action=run.error or '任务已停止', ended=now())
             else:
                 self.result.update(status='fault', error=run.error, action='已停止输入', ended=now())
+                if _is_transport_error(run.error):
+                    self._mark_device_fault(run.error)
                 self.report_fault(run.error)
             self.persist()
         if status == 'fault':
@@ -461,6 +484,13 @@ class TaskController:
     def persist(self):
         atomic_json(self.runtime.store.root/'log'/'automation-last-run.json', self.state())
 
+    def _mark_device_fault(self, message):
+        """传输断线时立刻将设备置为故障态，驱动主循环重连恢复。"""
+        self.runtime.status = 'fault'
+        self.runtime.error = str(message)[:500]
+        self.runtime.next_connect = 0
+        self.runtime.wake.set()
+
     def schedule(self):
         if not self.scheduler or self.busy or self.update_pending:return
         if not self.runtime.serial or self.runtime.status != 'live':return  # wait for the device
@@ -476,7 +506,23 @@ class TaskController:
                 self.runtime.store.event(attr('待处理', '、'.join(NAMES[k] for _, k in ready)))
             task = ready[0][1]
             self.event(f'开始任务「{NAMES[task]}」')
-            self.start(task)
+            try:
+                self.start(task)
+            except Exception as exc:
+                message = str(exc)
+                if _is_transport_error(exc):
+                    self.runtime.store.event(f'启动「{NAMES[task]}」前检测到设备断线，等待重新连接：{message[:200]}', 'warning')
+                    self._mark_device_fault(message)
+                    return
+                self.result = {
+                    'status': 'fault', 'task': task, 'name': NAMES[task], 'page': '',
+                    'action': '已停止输入', 'inputs': 0, 'collected': 0, 'battles': 0,
+                    'error': message[:700], 'id': uuid.uuid4().hex, 'started': now(), 'ended': now(),
+                }
+                self.report_fault(message)
+                self.persist()
+                if hasattr(self.runtime, 'save_fault'):
+                    self.runtime.save_fault(self.result['name'] + '停止：' + message[:300])
 
     @staticmethod
     def screen_point(x, y):
@@ -663,6 +709,8 @@ class TaskController:
         # Capture can fail outside tick(). Never retain a suspended Lua VM or
         # a half-finished swipe across a device disconnect.
         self.vm = self.touch = None
+        if _is_transport_error(message):
+            self._mark_device_fault(message)
         self.report_fault(message)
         self.result.update(status='fault', error=message[:700], action='已停止输入')
         self.persist()

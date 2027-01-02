@@ -85,6 +85,7 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(stop.call_args.args[0], ['taskkill', '/PID', '9876', '/T', '/F'])
 
     def test_real_gui_worker_serves_health_and_parent_exits_after_shutdown(self):
+        import http.client
         import socket
         import urllib.request
         from module.config.config import Config
@@ -118,11 +119,16 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(health['product'], 'WarshipPilot')
                 self.assertNotEqual(health['pid'], process.pid)
                 self.assertIsNone(process.poll())
-                request = urllib.request.Request(f'http://127.0.0.1:{port}/api/shutdown', data=b'{}',
-                                                 headers={'Authorization': 'Bearer supervisor-smoke',
-                                                          'Content-Type': 'application/json'})
-                with urllib.request.urlopen(request, timeout=3) as response:
+                conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+                try:
+                    conn.request('POST', '/api/shutdown', body=b'{}',
+                                 headers={'Authorization': 'Bearer supervisor-smoke',
+                                          'Content-Type': 'application/json'})
+                    response = conn.getresponse()
                     self.assertEqual(response.status, 200)
+                    response.read()
+                finally:
+                    conn.close()
                 self.assertEqual(process.wait(timeout=10), 0)
                 logs = self.root / 'log'
                 gui = next(logs.glob('*_gui.txt')).read_text(encoding='utf-8')

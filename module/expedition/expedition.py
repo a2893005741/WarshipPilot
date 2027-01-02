@@ -552,11 +552,13 @@ class Expedition(UI):
                 action = (page, '继续')
             elif page is not None and self.handle_default(page):
                 action = (page, 'default')
+            elif (ev := self.handle_event_exit(frame)) is not None:
+                action = (ev, 'event_exit')
             else:
                 action = None
                 unknown += 1
-                if unknown >= 10:
-                    raise UnknownPageError('连续10帧无法识别页面，停止输入')
+                if unknown >= 30:
+                    raise UnknownPageError(f'连续{unknown}帧无法识别页面，停止输入')
             if action is not None:
                 unknown = 0
                 result.inputs += 1

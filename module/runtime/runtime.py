@@ -18,6 +18,7 @@ from PIL import Image
 
 from module.base.nemu_ipc import NemuIpcImpl
 from module.device.adb_client import Adb, find_adb, mumu12_alias_port
+from module.device.device import ScreenSizeError
 from module.device.mumu import MuMuInstance
 from module.exception import EmulatorNotRunningError
 from module.version import VERSION
@@ -109,6 +110,7 @@ class Runtime:
         self.wake = threading.Event()
         self.sequence = 0
         self.failures = 0
+        self._last_size_fault_time = 0.0
         self.session = None
         self.session_last_hash = ""
         self.session_last_time = 0.0
@@ -511,6 +513,7 @@ class Runtime:
                                 del self.recent_frames[next(iter(self.recent_frames))]
                             self.error = ""
                             self.failures = 0
+                            self._last_size_fault_time = 0.0
                             self.recognition = self.recognize(raw)
                             if self.color_observing:
                                 self.legacy_result = self.scan_colors(raw)
@@ -540,11 +543,21 @@ class Runtime:
                         if self.failures >= limit:
                             self.status = "fault"
                             self.session = None
-                            self.next_connect = 0
-                            if self.automation.vm is not None:
-                                self.automation.legacy_fault(self.error)
+                            if isinstance(exc, ScreenSizeError):
+                                self.next_connect = time.monotonic() + 15
+                                if self.automation.vm is not None:
+                                    self.automation.legacy_fault(self.error)
+                                else:
+                                    now_mono = time.monotonic()
+                                    if now_mono - self._last_size_fault_time >= 300:
+                                        self._last_size_fault_time = now_mono
+                                        self.save_fault("截图中断，准备重新连接：" + self.error[:300])
                             else:
-                                self.save_fault("截图中断，准备重新连接：" + self.error[:300])
+                                self.next_connect = 0
+                                if self.automation.vm is not None:
+                                    self.automation.legacy_fault(self.error)
+                                else:
+                                    self.save_fault("截图中断，准备重新连接：" + self.error[:300])
             if self.status == "live" and self.frame and time.monotonic() - self._last_resource_sample >= 15:
                 self._maybe_sample_home_resources(
                     raw=self.frame.get('png') if getattr(self.frame, 'rgb', None) is None else None,

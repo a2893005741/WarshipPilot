@@ -16,6 +16,7 @@ import time
 
 from module.base.page import Page
 from module.base.timer import Timer
+from module.event.adapter import EventAdapter, QUIZ_CANCEL_BTN
 from module.ui import assets
 from module.ui.pages import Frame, PageDetector
 
@@ -70,6 +71,8 @@ class UI:
         self.rng = rng
         self.frame = None
         self.history = []  # (page, action) for diagnostics and loop detection
+        self._event_adapter = None
+        self._event_adapter_loaded = False
 
     # --- frames and input ---------------------------------------------------
     def screenshot(self):
@@ -101,8 +104,47 @@ class UI:
         self.tap_portrait(x, y, f'{page}默认处理', reason=page)
         return True
 
+    def _get_event_adapter(self):
+        if not self._event_adapter_loaded:
+            self._event_adapter_loaded = True
+            if (ROOT / 'assets/game/event/config.json').is_file():
+                try:
+                    self._event_adapter = EventAdapter(ROOT)
+                except (OSError, ValueError, KeyError):
+                    self._event_adapter = None
+        return self._event_adapter
+
+    def handle_event_exit(self, frame=None):
+        """识别并安全退出遗留的活动页或跨天确认答题弹窗，未命中返回 None。"""
+        active_frame = frame or self.frame
+        if active_frame is None:
+            return None
+        adapter = self._get_event_adapter()
+        if adapter is None:
+            return None
+        rgb = active_frame.image
+        if adapter.is_quiz_dialog(rgb):
+            x, y = QUIZ_CANCEL_BTN
+            log.info('click %s (%d,%d) %s', '取消答题', x, y, '活动确认答题')
+            self.history.append(('活动确认答题', '取消答题'))
+            self.device.click(x, y)
+            return '活动确认答题'
+        if adapter.is_stage_detail_page(rgb):
+            x, y = adapter.config.detail_close_btn
+            log.info('click %s (%d,%d) %s', '关闭详情', x, y, '活动关卡详情')
+            self.history.append(('活动关卡详情', '关闭详情'))
+            self.device.click(x, y)
+            return '活动关卡详情'
+        if adapter.detect_overview(rgb) is not None:
+            x, y = adapter.config.overview_back_btn
+            log.info('click %s (%d,%d) %s', '返回港区', x, y, '活动选图')
+            self.history.append(('活动选图', '返回港区'))
+            self.device.click(x, y)
+            return '活动选图'
+        return None
+
     # --- navigation -----------------------------------------------------------
-    def ui_goto(self, destination, timeout=60, unknown_limit=10, repeat_limit=6):
+    def ui_goto(self, destination, timeout=60, unknown_limit=30, repeat_limit=6):
         """Navigate to `destination` (Page or page name), re-planning every frame."""
         destination = PAGES[destination] if isinstance(destination, str) else destination
         Page.init_connection(destination)
@@ -125,6 +167,9 @@ class UI:
                 unknown = 0
             elif current is not None and self.handle_default(current):
                 action = (current, 'default')
+                unknown = 0
+            elif (ev := self.handle_event_exit()) is not None:
+                action = (ev, 'event_exit')
                 unknown = 0
             else:
                 unknown += 1

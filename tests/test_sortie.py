@@ -488,6 +488,20 @@ class TaskControllerInputGuardTest(unittest.TestCase):
                     controller.input('tap', (500, 300))
             self.assertEqual(controller.result['inputs'], 15)
 
+    def test_sortie_runs_past_30_minutes_without_trial_halt(self):
+        with patch('module.vision.color.to_screen', TaskController.screen_point):
+            home = png(frame_for('港区'))
+        replay = SortieReplay(
+            task='sortie_a',
+            legacy={'前方案A': True, '章': 5, '图': 0},
+            general={'战斗次数限制': '0'},
+        )
+        replay.machine.globals[identifier('战斗次数')] = 1
+        replay.clock = 1_900_000  # 超过 30 分钟（1800000 ms）原脚本试用阈值与 5 分钟心跳阈值
+        replay.run(home)
+        self.assertFalse(any('SL试用结束' in msg for msg in replay.logs))
+        self.assertEqual(replay.machine.globals[identifier('试用')], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

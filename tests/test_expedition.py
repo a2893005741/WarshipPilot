@@ -409,5 +409,81 @@ class RecordedFlowTest(unittest.TestCase):
                          ['出征', slot_name(387), '点击继续', '继续远征-确认', '返回'])
 
 
+class BannerAndEventRecoveryTest(unittest.TestCase):
+    def test_waits_through_notification_banner_covering_expedition_tab(self):
+        banner = expedition_list([387]).copy()
+        banner[20:180, 340:940] = (245, 245, 248)  # 遮挡 c022 (500, 49) 的系统通知横幅
+        screens = {
+            'home+': home(True),
+            'home': home(False),
+            'list0': expedition_list(),
+            'result': frame_for('战斗结果'),
+            'dialog': dialog(),
+        }
+        for i in range(18):
+            screens[f'banner_{i}'] = banner
+
+        transitions = {
+            ('home+', '出征'): 'banner_0',
+            ('list0', '返回'): 'home',
+            ('result', '点击继续'): 'dialog',
+            ('dialog', '继续远征-确认'): 'list0',
+        }
+        device = ScriptedDevice(screens, transitions, 'home+', BUTTONS)
+        orig_screenshot = device.screenshot
+        banner_reads = {'count': 0}
+
+        def scripted_screenshot():
+            if device.state.startswith('banner_'):
+                idx = banner_reads['count']
+                banner_reads['count'] += 1
+                if idx < 18:
+                    device.state = f'banner_{idx}'
+                else:
+                    screens['list_ready'] = expedition_list([387])
+                    transitions[('list_ready', slot_name(387))] = 'result'
+                    device.state = 'list_ready'
+            return orig_screenshot()
+
+        device.screenshot = scripted_screenshot
+        result = task(device).run()
+        self.assertEqual((result.collected, result.redeployed), (1, 1))
+        self.assertEqual(banner_reads['count'], 19)
+        self.assertEqual(device.clicks, [
+            ('home+', '出征'),
+            ('list_ready', slot_name(387)),
+            ('result', '点击继续'),
+            ('dialog', '继续远征-确认'),
+            ('list0', '返回'),
+        ])
+
+    def test_exits_event_detail_and_overview_pages_before_expedition(self):
+        from module.event.adapter import load_event_config
+        from tests.test_event_sortie import make_detail_frame, make_overview_frame
+
+        cfg = load_event_config(ROOT)
+        detail = cv2.cvtColor(
+            cv2.imdecode(np.frombuffer(make_detail_frame(11, 'on', 'off', cfg), np.uint8), cv2.IMREAD_COLOR),
+            cv2.COLOR_BGR2RGB,
+        )
+        overview = cv2.cvtColor(
+            cv2.imdecode(np.frombuffer(make_overview_frame('hard', cfg), np.uint8), cv2.IMREAD_COLOR),
+            cv2.COLOR_BGR2RGB,
+        )
+        buttons = dict(BUTTONS)
+        buttons['关闭详情'] = cfg.detail_close_btn
+        buttons['返回港区'] = cfg.overview_back_btn
+
+        screens = {'detail': detail, 'overview': overview, 'home': home(False)}
+        transitions = {
+            ('detail', '关闭详情'): 'overview',
+            ('overview', '返回港区'): 'home',
+        }
+        device = ScriptedDevice(screens, transitions, 'detail', buttons)
+        result = task(device).run()
+        self.assertEqual(result.collected, 0)
+        self.assertEqual(device.clicks, [('detail', '关闭详情'), ('overview', '返回港区')])
+
+
 if __name__ == '__main__':
     unittest.main()

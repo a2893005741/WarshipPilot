@@ -133,5 +133,25 @@
     ],
     "file": "expedition-list-items/fast_build.png",
     "source": "远征列表页快速建造工具图标模板"
+  },
+  "event_quiz_title": {
+    "box": [
+      382,
+      176,
+      556,
+      222
+    ],
+    "file": "event-quiz-title.png",
+    "source": "活动选图页跨天确认答题弹窗标题模板（DESKTOP-3F63TNA 实机截图）"
+  },
+  "event_quiz_body": {
+    "box": [
+      535,
+      276,
+      745,
+      326
+    ],
+    "file": "event-quiz-body.png",
+    "source": "活动选图页跨天确认答题弹窗正文模板（DESKTOP-3F63TNA 实机截图）"
   }
 }

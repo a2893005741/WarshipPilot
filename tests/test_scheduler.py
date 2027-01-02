@@ -202,5 +202,59 @@ class NextRunTest(unittest.TestCase):
         self.assertIn('无法识别', reason)
 
 
+class StartFaultHandlingTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.runtime = Runtime(self.root)
+        configure(self.root, 'expedition', enabled=True, priority=1)
+        configure(self.root, 'reward', enabled=True, priority=2)
+
+    def test_schedule_start_offline_triggers_device_fault_without_blaming_previous_task(self):
+        c = TaskController(self.runtime)
+        c.scheduler = True
+        c.result.update(task='sortie_a', name='出征方案 A', status='fault')
+        c.failures['sortie_a'] = 2
+        c.due['expedition'] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+
+        def raise_offline(_task):
+            raise RuntimeError('adb.exe: device offline')
+
+        c.start = raise_offline
+        c.schedule()
+        self.assertEqual(self.runtime.status, 'fault')
+        self.assertEqual(self.runtime.next_connect, 0)
+        self.assertEqual(c.failures.get('sortie_a'), 2)
+        self.assertNotIn('expedition', c.failures)
+        self.assertTrue(c.scheduler)
+
+    def test_schedule_start_foreground_error_attributes_to_starting_task(self):
+        c = TaskController(self.runtime)
+        c.scheduler = True
+        c.result.update(task='sortie_a', name='出征方案 A', status='fault')
+        c.failures['sortie_a'] = 2
+        c.due['reward'] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        c.due['expedition'] = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+
+        def raise_fg(_task):
+            raise RuntimeError('舰R不在前台，已停止输入')
+
+        c.start = raise_fg
+        c.schedule()
+        self.assertEqual(c.result['task'], 'reward')
+        self.assertEqual(c.failures.get('sortie_a'), 2)
+        self.assertEqual(c.failures.get('reward'), 1)
+        self.assertTrue(c.scheduler)
+
+    def test_legacy_fault_on_transport_closed_marks_device_fault(self):
+        c = TaskController(self.runtime)
+        c.scheduler = True
+        c.result.update(task='sortie_a', name='出征方案 A', status='running')
+        self.runtime.save_fault = lambda _reason: None
+        c.legacy_fault('error: closed')
+        self.assertEqual(self.runtime.status, 'fault')
+        self.assertEqual(self.runtime.next_connect, 0)
+        self.assertEqual(c.failures.get('sortie_a'), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

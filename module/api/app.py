@@ -12,6 +12,7 @@ from subprocess import TimeoutExpired
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route, WebSocketRoute, Mount
@@ -232,7 +233,10 @@ def create_app(runtime: Runtime, key: str, shutdown):
                 return JSONResponse({'id': event_id, 'acknowledged': launcher.acknowledged(event_id)})
             elif action == "shutdown":
                 runtime.store.webui_event("已收到退出后台请求")
-                shutdown()
+                async def delayed_shutdown():
+                    await asyncio.sleep(0.15)
+                    shutdown()
+                return JSONResponse({"ok": True}, background=BackgroundTask(delayed_shutdown))
             elif action not in ("control", "session-start", "session-stop"):
                 return JSONResponse({"error": "接口不存在"}, status_code=404)
             return JSONResponse({"ok": True})

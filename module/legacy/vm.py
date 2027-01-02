@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 from lupa.lua52 import LuaRuntime
 
-from module.event.adapter import EventAdapter, to_legacy_canvas
+from module.event.adapter import EventAdapter, QUIZ_CANCEL_BTN, to_legacy_canvas
 from module.ui.assets import EXERCISE_TITLE_561
 from module.vision.color import _scan_order
 
@@ -72,6 +72,7 @@ class LegacyVM:
         self.physical = False  # GetScreen answers the physical size (战役剩余次数 only)
         self._pending_halt = None
         self.event_adapter = None
+        self._event_exit_adapter = None
         self._event_page = None
         self._event_detail_stage = None
         self._event_entry_attempts = 0
@@ -111,6 +112,13 @@ class LegacyVM:
                 self.event_adapter = EventAdapter(resources)
                 self._event_target_map = int(self.config.get('图' + suffix, 0)) + 1
                 self._event_raw_entry = int(self.config.get('入口' + suffix, 0))
+        if self.event_adapter is not None:
+            self._event_exit_adapter = self.event_adapter
+        elif (resources / 'assets' / 'game' / 'event' / 'config.json').is_file():
+            try:
+                self._event_exit_adapter = EventAdapter(resources)
+            except (OSError, ValueError, KeyError):
+                self._event_exit_adapter = None
         if task == 'campaign':
             # 打战役 runs only with its switch on. Its SL kills and restarts the
             # game (KillApp/RunApp), which the desktop build does not do.
@@ -129,7 +137,7 @@ class LegacyVM:
         for key, value in json.loads((resources / 'assets/legacy/global-defaults.json').read_text()).items():
             self.globals[key.encode()] = value.encode() if isinstance(value, str) else value
         plan_code = SORTIE_PLANS[task]['code'] if task in SORTIE_PLANS else 'C'
-        for name, value in {'现在方案': plan_code, '回港': 0, '试用': 1, '心跳时间戳': 0, '渠道服': '',
+        for name, value in {'现在方案': plan_code, '回港': 0, '试用': 0, '心跳时间戳': 0, '渠道服': '',
                             '点击时间点': -10000, 'X暂存': -1, 'Y暂存': -1,
                             '有用': 1, '上次养成记录': 0,
                             '战斗次数': 0, '战斗次数B': 0, '战斗次数C': 0,
@@ -137,6 +145,10 @@ class LegacyVM:
                             '换船次数': 0, '换船次数B': 0, '换船次数C': 0,
                             '是否仓满转远征': 0, '挂远征原因': ''}.items():
             self.globals[identifier(name)] = value.encode() if isinstance(value, str) else value
+        # 屏蔽原脚本离线不使用的卡密校验函数，避免 KEEPCAPTUREPRO 5 分钟后触网或弹窗。
+        noop_fn = self.lua.eval(b'function() end')
+        for disabled_fn in ('检查剩余时间', '注册码登录', '获取注册码备注'):
+            self.globals[identifier(disabled_fn)] = noop_fn
         # 日期 uses the format of the original 当前日期(): MMDD.
         record = {'养成记录': 0, '日期': datetime.now().strftime('%m%d'), '决战BOSS次数': 0}
         if task == 'decisive' or task in SORTIE_PLANS:
@@ -177,8 +189,9 @@ class LegacyVM:
         self.globals[b'Cjson'][b'Decode'] = lambda value: self.to_lua(json.loads(text(value)))
         # Preserve original recognition; handle only the newer expedition dialog
         # and the active event pages when 章 == 10.
-        if self.event_adapter is not None:
-            ev_cfg = self.event_adapter.config
+        ev_adapter = self.event_adapter or self._event_exit_adapter
+        if ev_adapter is not None:
+            ev_cfg = ev_adapter.config
             ov_bx, ov_by = to_legacy_canvas(*ev_cfg.overview_back_btn)
             dt_cx, dt_cy = to_legacy_canvas(*ev_cfg.detail_close_btn)
             ea_x, ea_y = to_legacy_canvas(*ev_cfg.entry_btns['alpha'])
@@ -188,6 +201,7 @@ class LegacyVM:
             dt_cx, dt_cy = to_legacy_canvas(1232, 74)
             ea_x, ea_y = to_legacy_canvas(1105, 430)
             eb_x, eb_y = to_legacy_canvas(1106, 498)
+        qz_x, qz_y = to_legacy_canvas(*QUIZ_CANCEL_BTN)
         page_source = b'''
             local original = ''' + identifier('现在画面') + b'''
             ''' + identifier('现在画面') + b''' = function(...)
@@ -204,7 +218,11 @@ class LegacyVM:
                         LuaAuxLib.LuaAuxLid(13, true)
                     end
                     local ev = host_jinglei_state(''' + identifier('有用') + b''')
-                    if ev == 'close_detail' then
+                    if ev == 'dismiss_quiz' then
+                        host_page('EVENT_QUIZ')
+                        ''' + identifier('固定延时点击') + b'''(''' + f'{qz_x}, {qz_y}, 800'.encode() + b''')
+                        LuaAuxLib.LuaAuxLid(13, true)
+                    elseif ev == 'close_detail' then
                         host_page('EVENT_DETAIL')
                         ''' + identifier('固定延时点击') + b'''(''' + f'{dt_cx}, {dt_cy}, 1000'.encode() + b''')
                         LuaAuxLib.LuaAuxLid(13, true)
@@ -245,6 +263,7 @@ class LegacyVM:
         '''
         for marker,value in {'EXPEDITION_CONTINUE':'继续远征确认','DECISIVE_CLEAR':'决战确认通关',
                              'EXERCISE_PAGE':'出征-演习','RETURN_BTN':'点击返回',
+                             'EVENT_QUIZ':'活动确认答题',
                              'EVENT_OVERVIEW':'最强之舟选图','EVENT_DETAIL':'最强之舟出击准备'}.items():
             page_source=page_source.replace(marker.encode(),value.encode())
         self.lua.execute(page_source)
@@ -395,7 +414,22 @@ class LegacyVM:
         raise halt
 
     def event_state(self, useful):
-        if self.event_adapter is None or self.image is None:
+        adapter = self.event_adapter or self._event_exit_adapter
+        if adapter is None or self.image is None:
+            return None
+        if adapter.is_quiz_dialog(self.image):
+            self._event_page = None
+            self._event_entry_attempts = 0
+            self.log('检测到活动确认答题弹窗，点击取消关闭')
+            return b'dismiss_quiz'
+        if self.event_adapter is None:
+            # 非活动出征任务遇到遗留的新版活动页时，直接关闭并返回港区。
+            self._event_page = None
+            self._event_entry_attempts = 0
+            if adapter.is_stage_detail_page(self.image):
+                return b'close_detail'
+            if adapter.detect_overview(self.image) is not None:
+                return b'close_overview'
             return None
         cfg = self.event_adapter.config
         ev_name = cfg.name
@@ -574,7 +608,10 @@ class LegacyVM:
             # KillApp / RunApp: the original restarts the game (SL, frozen screen).
             raise RuntimeError('原脚本请求结束并重启游戏（'+text(args[0] if args else '')+'），桌面版不自动重启，已停止并保留现场')
         if command==193:
-            value=self.config.get(text(args[0]), '')
+            key = text(args[0])
+            if key == '注册码':
+                return b'local'
+            value=self.config.get(key, '')
             return value.encode() if isinstance(value,str) else value
         if command==229:
             expr = text(args[0])
