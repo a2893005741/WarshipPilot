@@ -52,10 +52,11 @@ export function useSchedulerControls({instance, data, onData}: SchedulerPanelPro
   }, [connection, data, instance, notify, onData, ui])
 
   const isRunning = data?.status === 'running'
+  const isUpdating = data?.status === 'updating'
   const running = data?.tasks.filter(task => task.state === 'running').length ?? 0
   const pending = data?.tasks.filter(task => task.state === 'pending').length ?? 0
   const waiting = data?.tasks.filter(task => task.state === 'waiting').length ?? 0
-  const disabled = !data || busy || connection !== 'ready' || data.status === 'updating'
+  const disabled = !data || busy || connection !== 'ready' || isUpdating
 
-  return {disabled, busy, isRunning, running, pending, waiting, toggleScheduler}
+  return {disabled, busy, isRunning, isUpdating, running, pending, waiting, toggleScheduler}
 }

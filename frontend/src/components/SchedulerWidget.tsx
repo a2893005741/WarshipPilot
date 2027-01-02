@@ -2,7 +2,7 @@
  * @fileoverview 调度器核心控制卡片与任务数量摘要组件。
  */
 
-import { CalendarClock, Play, Square } from 'lucide-react'
+import { CalendarClock, LoaderCircle, Play, Square } from 'lucide-react'
 import { useApp } from '../app/context'
 import { usePlugins } from '../plugins/context'
 import { pluginAsset } from '../plugins/types'
@@ -18,7 +18,7 @@ export type { SchedulerPanelProps } from './useSchedulerControls'
  * 三处共用同一份启停逻辑，保证「不带旧配置启动调度器」的排队屏障不会在某一处漏掉。
  */
 export function SchedulerWidget(props: SchedulerPanelProps) {
-  const {disabled, busy, isRunning, running, pending, waiting, toggleScheduler} = useSchedulerControls(props)
+  const {disabled, busy, isRunning, isUpdating, running, pending, waiting, toggleScheduler} = useSchedulerControls(props)
   const {ui} = useApp()
   const theme = usePlugins().theme
   const appearance = theme?.manifest.theme
@@ -26,7 +26,7 @@ export function SchedulerWidget(props: SchedulerPanelProps) {
   const custom = appearance?.replaceSchedulerStyles
   const actionIcon = icons?.[isRunning ? 'scheduler.stop' : 'scheduler.start']
 
-  return <section className={custom ? 'apu-scheduler' : 'scheduler-widget'} data-apu-component="scheduler" data-state={isRunning ? 'running' : 'stopped'} aria-label={ui('scheduler.title')}>
+  return <section className={custom ? 'apu-scheduler' : 'scheduler-widget'} data-apu-component="scheduler" data-state={isUpdating ? 'updating' : isRunning ? 'running' : 'stopped'} aria-label={ui('scheduler.title')}>
     <div className={custom ? undefined : 'scheduler-widget-heading'} data-apu-part="header">
       <div>{theme && icons?.['scheduler.title'] ? <img className="apu-scheduler-icon" src={pluginAsset(theme, icons['scheduler.title'])} alt=""/> : <CalendarClock size={18} strokeWidth={1.8}/>}<span>{ui('scheduler.title')}</span></div>
     </div>
@@ -37,13 +37,13 @@ export function SchedulerWidget(props: SchedulerPanelProps) {
     </div>
     <button
       type="button"
-      className={custom ? undefined : `button scheduler-toggle ${isRunning ? 'danger' : 'primary'}`}
+      className={custom ? undefined : `button scheduler-toggle ${isUpdating ? 'secondary' : isRunning ? 'danger' : 'primary'}`}
       data-apu-part="toggle"
       onClick={toggleScheduler}
       disabled={disabled}
     >
-      {theme && actionIcon ? <img className="apu-scheduler-icon" src={pluginAsset(theme, actionIcon)} alt=""/>
-        : isRunning ? <Square size={11} fill="currentColor" strokeWidth={0}/> : <Play size={14}/>} {busy ? ui('scheduler.processing') : isRunning ? ui('scheduler.stop') : ui('scheduler.start')}
+      {isUpdating ? <LoaderCircle size={14} className="spin"/> : theme && actionIcon ? <img className="apu-scheduler-icon" src={pluginAsset(theme, actionIcon)} alt=""/>
+        : isRunning ? <Square size={11} fill="currentColor" strokeWidth={0}/> : <Play size={14}/>} {isUpdating ? ui('status.updating') : busy ? ui('scheduler.processing') : isRunning ? ui('scheduler.stop') : ui('scheduler.start')}
     </button>
   </section>
 }
